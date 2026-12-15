@@ -51,21 +51,31 @@ def test_no_zone_without_a_strong_departure_or_prior_move():
     assert ds.detect(weak) == []
 
 
-def test_wick_lines_connect_and_recent_wicks_set_the_price():
-    rows = drift(60, 100, 100, 1.0)
-    rows = [list(r) for r in rows]
-    for i, hi in ((15, 110.0), (30, 110.05), (50, 110.2)):                       # three swing highs, each higher
-        rows[i][1] = hi
-    for i in (15, 30, 50):                                                       # make them pivots
-        rows[i][3] = rows[i][0] = 104
+def test_wick_boxes_connect_overlapping_wicks_newest_first():
+    rows = [list(r) for r in drift(70, 100, 100, 1.0)]
+    for i, lo in ((15, 90.0), (30, 90.6), (50, 91.0)):                          # three swing lows, tips not level
+        rows[i][2] = lo
+        rows[i][0] = rows[i][3] = 94                                             # body bottom 94: wicks run lo..94
+    for i in (15, 30, 50):                                                       # their neighbours are higher
+        for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):
+            rows[j][2] = max(rows[j][2], 96)
     df = bars([tuple(r) for r in rows])
-    lines = ds.wick_levels(df, 3, 60, tol_atr=0.3)
-    top = [w for w in lines if w["kind"] == "H" and w["price"] > 109]
-    assert len(top) == 1 and top[0]["wicks"] == 3 and abs(top[0]["price"] - 110.2) < 1e-9   # newest wick's price
-    assert top[0]["x0"] == df.index[15]
+    boxes = [b for b in ds.wick_boxes(df, 3, 70, tol_atr=0.15) if b["kind"] == "L" and b["low"] < 95]
+    assert len(boxes) == 1 and boxes[0]["wicks"] == 3 and boxes[0]["color"] == "#000000"
+    assert boxes[0]["x0"] == df.index[15]
+    a = float(ds.atr_series(df).iloc[-1])
+    assert abs(boxes[0]["low"] - 91.0) < 1e-9                                    # the highest of the three tips
+    assert 91.0 < boxes[0]["high"] <= 91.0 + 0.5 * a + 1e-9                      # shared stretch, at most 0.5 ATR thick
+    assert ds.wick_boxes(df, 3, 70, min_wicks=4) == [] or all(b["wicks"] >= 4 for b in ds.wick_boxes(df, 3, 70, min_wicks=4))
 
 
-def test_supply_wick_lines_turn_blue():
-    lines = [{"price": 110.0, "kind": "H"}, {"price": 90.0, "kind": "L"}, {"price": 150.0, "kind": "H"}]
-    out = ds.color_lines(lines, [{"type": "Supply", "low": 108, "high": 111}], atr_value=2.0)
-    assert [w["color"] for w in out] == ["#0057FF", "#000000", "#000000"]
+def test_high_wicks_make_blue_boxes():
+    rows = [list(r) for r in drift(70, 100, 100, 1.0)]
+    for i, hi in ((20, 110.0), (45, 110.4)):
+        rows[i][1] = hi
+        rows[i][0] = rows[i][3] = 106
+    for i in (20, 45):
+        for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):
+            rows[j][1] = min(rows[j][1], 101)
+    boxes = [b for b in ds.wick_boxes(bars([tuple(r) for r in rows]), 3, 70, tol_atr=0.15) if b["kind"] == "H" and b["high"] > 105]
+    assert len(boxes) == 1 and boxes[0]["color"] == "#0057FF" and boxes[0]["wicks"] == 2

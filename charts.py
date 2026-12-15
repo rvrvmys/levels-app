@@ -3,7 +3,7 @@
 * candles drawn from the bars, y axis fitted to the candles (not the zones), re-fitted to the visible candles when you
   zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click to reset
 * a horizontal line follows the mouse with the price (and % from the last close) and the date under it
-* zones as bands from where they start to the right edge; black bold horizontal lines connecting wicks; SMAs
+* zones as bands from where they start to the right edge; small unfilled boxes where wicks overlap (black / blue); SMAs
 """
 import json
 
@@ -24,7 +24,7 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance" / "Demand" / "Supply"), label, optional x0.
-    hlines: dicts with price, x0 (label of the oldest wick), label."""
+    hlines: wick boxes: low, high, x0 (oldest wick), color, label."""
     x = df.index
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
@@ -42,11 +42,11 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[d
                       fillcolor=col, opacity=0.28, line=dict(color=col, width=1), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
-    for hl in hlines:
-        fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=hl["price"], y1=hl["price"], xref="x", yref="y",
-                      line=dict(color=hl.get("color", "#000000"), width=3.5))
-        fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["price"], yref="y", yanchor="bottom", showarrow=False,
-                           text=hl["label"], font=dict(size=10, color=hl.get("color", "#000000")), bgcolor="rgba(255,255,255,0.7)")
+    for hl in hlines:                       # wick boxes: unfilled, thin border (black = demand side, blue = resistance side)
+        fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=1.4))
+        fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,
+                           text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     fig.update_layout(

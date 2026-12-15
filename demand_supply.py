@@ -30,6 +30,7 @@ class Params:
     depart_atr: float = 2.0           # a close this many ATR beyond the base ...
     depart_bars: int = 3              # ... within this many candles after the base
     prior_bars: int = 8               # the move into the base: close before the base vs this many bars earlier
+    require_prior: bool = True        # False: no decline-before-demand / rally-before-supply requirement
     swing_bars: int = 20              # departure must close beyond the highest high / lowest low of this many bars before the base
     vol_bars: int = 20
     max_zones: int = 6
@@ -90,7 +91,7 @@ def detect(df: pd.DataFrame, window: int | None = None, p: Params = DEFAULT, inc
                 prior_ok = c[s - 1] > c[s - 1 - p.prior_bars]
                 lookback = l[max(0, s - p.swing_bars):s].min()
                 structure = bool(c[d:end + 1].min() < lookback)
-            if move < p.depart_atr or not prior_ok:
+            if move < p.depart_atr or (p.require_prior and not prior_ok):
                 continue
             vb = v[max(0, s - p.vol_bars):s]
             vol_ratio = float(v[d:end + 1].mean() / vb.mean()) if len(vb) and vb.mean() > 0 else float("nan")
@@ -165,48 +166,51 @@ def pivots(df: pd.DataFrame, window: int):
     return out
 
 
-def wick_levels(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = 0.15, min_wicks: int = 2,
-                max_lines: int = 16, half_life: float = 0.5) -> list[dict]:
-    """Horizontal lines connecting swing wicks (highs with highs, lows with lows) that sit within tol_atr x ATR of
-    each other. The newest wick of a line sets its price and older wicks join it when they are within the tolerance,
-    so recent wicks have precedence over old ones. Lines are ranked by wicks joined, each weighted by recency
-    (half_life = fraction of the chart window after which a wick counts half), and the best max_lines kept.
-    Each: price, kind "H" | "L", x0 (oldest wick's label), x_last (newest), wicks, score."""
+def wick_boxes(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = 0.15, min_wicks: int = 2,
+               max_boxes: int = 16, max_thick_atr: float = 0.5, half_life: float = 0.5) -> list[dict]:
+    """Small rectangles where swing wicks overlap: lows with lows (kind "L", demand side, black) and highs with highs
+    (kind "H", resistance side, blue). A low's wick runs from its tip up to the bottom of the candle body, a high's from
+    the top of the body to its tip. Wicks join a box when any part of them overlaps (within tol_atr x ATR), so wicks
+    whose tips are not level still connect through their shared stretch. The newest wick sets the box (precedence to
+    recent wicks), older ones join it; the box is the stretch all of its wicks share (a thin band when they only touch
+    within the tolerance), at most max_thick_atr x ATR thick, measured from the tip edge. Ranked by wicks joined, each
+    weighted by recency (half_life = fraction of the chart window after which a wick counts half).
+    Each: kind, low, high, x0 (oldest wick's label), x_last, wicks, score, color."""
     n = len(df)
     a = float(atr_series(df).iloc[-1])
     if not a > 0:
         return []
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    tol = tol_atr * a
     start = n - display_bars
     ps = [p for p in pivots(df, window) if p[0] >= start]
-    lines = []
-    for kind in ("H", "L"):
-        mine = sorted((p for p in ps if p[2] == kind), key=lambda p: -p[0])     # newest first
+    out = []
+    for kind in ("L", "H"):
+        # (bar, wick bottom, wick top)
+        mine = sorted(((i, l[i], min(o[i], c[i])) if kind == "L" else (i, max(o[i], c[i]), h[i])
+                       for i, _, k in ps if k == kind), key=lambda w: -w[0])           # newest first
         used = set()
-        for k, (i, price, _) in enumerate(mine):
+        for k, (i, a_lo, a_hi) in enumerate(mine):
             if k in used:
                 continue
-            group = [k]
-            for m in range(k + 1, len(mine)):
-                if m not in used and abs(mine[m][1] - price) <= tol_atr * a:
-                    group.append(m)
+            group = [k] + [m for m in range(k + 1, len(mine)) if m not in used
+                           and mine[m][1] <= a_hi + tol and mine[m][2] >= a_lo - tol]
             if len(group) < min_wicks:
                 continue
             used.update(group)
+            lo = max(mine[g][1] for g in group)
+            hi = min(mine[g][2] for g in group)
+            if hi - lo < 0.1 * a:                                                   # only touching: a thin band
+                mid = (lo + hi) / 2
+                lo, hi = mid - 0.05 * a, mid + 0.05 * a
+            if kind == "L":
+                hi = min(hi, lo + max_thick_atr * a)
+            else:
+                lo = max(lo, hi - max_thick_atr * a)
             idx = [mine[g][0] for g in group]
-            weights = [0.5 ** ((n - 1 - j) / (half_life * display_bars)) for j in idx]
-            lines.append({"price": price, "kind": kind, "x0": df.index[min(idx)], "x_last": df.index[max(idx)],
-                          "wicks": len(group), "score": float(sum(weights))})
-    lines.sort(key=lambda z: z["score"], reverse=True)
-    return lines[:max_lines]
-
-
-def color_lines(lines: list[dict], zones: list[dict], atr_value: float, tol_atr: float = 0.25) -> list[dict]:
-    """Black for every wick line; blue for a line through swing HIGHS that sits in (or within tol_atr x ATR of) a supply /
-    resistance zone: the wicks that reversed down from supply."""
-    out = []
-    for w in lines:
-        supply = w["kind"] == "H" and any(z["type"] in ("Supply", "Resistance")
-                                          and z["low"] - tol_atr * atr_value <= w["price"] <= z["high"] + tol_atr * atr_value
-                                          for z in zones)
-        out.append(dict(w, color="#0057FF" if supply else "#000000", supply=supply))
-    return out
+            out.append({"kind": kind, "low": float(lo), "high": float(hi), "x0": df.index[min(idx)],
+                        "x_last": df.index[max(idx)], "wicks": len(group),
+                        "score": float(sum(0.5 ** ((n - 1 - j) / (half_life * display_bars)) for j in idx)),
+                        "color": "#000000" if kind == "L" else "#0057FF"})
+    out.sort(key=lambda z: z["score"], reverse=True)
+    return out[:max_boxes]
