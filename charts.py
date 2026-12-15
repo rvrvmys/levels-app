@@ -2,7 +2,7 @@
 
 * candles drawn from the bars, y axis fitted to the candles (not the zones), re-fitted to the visible candles when you
   zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click to reset
-* a horizontal line follows the mouse with the price (and % from the last close) and the date under it
+* a horizontal and a vertical line follow the mouse with the price (and % from the last close) and the date under it
 * zones as bands from where they start to the right edge; small unfilled boxes where wicks overlap (black / blue); SMAs
 """
 import json
@@ -68,11 +68,12 @@ _JS = r"""
   var gd = document.getElementById("%(id)s");
   var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
   var wrap = gd.parentElement; wrap.style.position = "relative";
-  var line = document.createElement("div"), tag = document.createElement("div");
+  var line = document.createElement("div"), vline = document.createElement("div"), tag = document.createElement("div");
   line.style.cssText = "position:absolute;height:0;border-top:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
+  vline.style.cssText = "position:absolute;width:0;border-left:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
   tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#111;color:#fff;font:12px/1.2 sans-serif;padding:3px 6px;border-radius:3px;white-space:nowrap";
-  wrap.appendChild(line); wrap.appendChild(tag);
-  function hide(){ line.style.display = tag.style.display = "none"; }
+  wrap.appendChild(line); wrap.appendChild(vline); wrap.appendChild(tag);
+  function hide(){ line.style.display = vline.style.display = tag.style.display = "none"; }
   gd.addEventListener("mousemove", function(e){
     var fl = gd._fullLayout; if (!fl || !fl._size) return;
     var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
@@ -80,8 +81,9 @@ _JS = r"""
     var rg = fl.yaxis.range, price = rg[1] - (y - s.t) / s.h * (rg[1] - rg[0]);
     var txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
     try { var d = fl.xaxis.p2d(x - s.l); if (d) txt += "  " + String(d).slice(0, 10); } catch (err) {}
-    line.style.display = tag.style.display = "block";
+    line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
+    vline.style.left = x + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
     tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
   });
   gd.addEventListener("mouseleave", hide);
