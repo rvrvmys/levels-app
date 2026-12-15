@@ -16,21 +16,22 @@ DEMAND_COLOR, SUPPLY_COLOR = "#000000", "#D32F2F"
 
 
 def atr_series(df: pd.DataFrame, length: int = 14) -> pd.Series:
+    """The script's atr() (simple average of the true range) as a series; tests hold the two equal."""
     pc = df["Close"].shift(1)
     tr = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1)
     return tr.rolling(length).mean()
 
 
+try:                                          # one swing-point finder: the script's own
+    from .spy_qqq_levels import find_pivots   # AutoTasks: markethealth/spy_qqq_levels.py
+except ImportError:
+    from spy_qqq_levels import find_pivots    # the levels app
+
+
 def pivots(df: pd.DataFrame, window: int):
-    """(bar position, price, "H" | "L") for every bar whose high / low is the extreme of `window` bars each side."""
-    h, l = df["High"].to_numpy(float), df["Low"].to_numpy(float)
-    out = []
-    for i in range(window, len(df) - window):
-        if h[i] == h[i - window:i + window + 1].max():
-            out.append((i, float(h[i]), "H"))
-        if l[i] == l[i - window:i + window + 1].min():
-            out.append((i, float(l[i]), "L"))
-    return out
+    """(bar position, price, "H" | "L") for every swing high / low, from spy_qqq_levels.find_pivots (dates -> positions)."""
+    pos = {d: i for i, d in enumerate(df.index)}
+    return [(pos[d], float(p), k) for d, p, k in find_pivots(df, window)]
 
 
 def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.5, vol_bars: int = 20) -> set[int]:

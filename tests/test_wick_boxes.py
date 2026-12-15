@@ -77,3 +77,12 @@ def test_high_wicks_make_boxes_above_price_red():
     assert len(boxes) == 1
     c = wb.classify(boxes, 100.0)[0]
     assert c["side"] == "Supply" and c["color"] == "#D32F2F"
+
+
+def test_atr_and_pivots_are_the_scripts_own():
+    import spy_qqq_levels as lv
+    r = np.random.default_rng(4)
+    c = 100 + np.cumsum(r.normal(0, 1, 120))
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=pd.bdate_range("2025-01-02", periods=120))
+    assert abs(wb.atr_series(df).iloc[-1] - lv.atr(df)) < 1e-9
+    assert [(df.index[i], p, k) for i, p, k in wb.pivots(df, 3)] == [(d, float(p), k) for d, p, k in lv.find_pivots(df, 3)]

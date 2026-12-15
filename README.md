@@ -16,5 +16,7 @@ average volume or more) count as wicks too and their boxes rank first. A box bel
 above it supply (red). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and vertical lines follow the mouse
 with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
 
+`wick_boxes.py` is shared with the AutoTasks repo (`markethealth/wick_boxes.py`, used for the report email, Telegram post and stdist Candle tab): the two files are identical, so change both together. `requirements.txt` must list matplotlib (`spy_qqq_levels.py` imports it); `tests/test_requirements.py` checks every import is listed.
+
 The base + departure and ignition-candle demand / supply zones tried before were dropped (backtests in AutoTasks
 `backtest/results/44-zones-compare.md`); they are in git history (`demand_supply.py`).
