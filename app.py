@@ -20,7 +20,7 @@ st.title("Demand / supply levels")
 st.caption("Support / resistance zones (green / red bands) with wick boxes over them. A wick box joins 2 to 6 swing wicks "
            "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume); "
            "it spans the lowest to the highest point where they connect. Black box = below the last close (demand), "
-           "red box = above it (supply). Scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
+           "red box = above it (supply). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")
 
 

@@ -13,7 +13,7 @@ resistance zones from `spy_qqq_levels.py` (unchanged) and wick boxes from `wick_
 of the candle body to its tip; 2 to 6 swing wicks that overlap (lows with lows, highs with highs, newest first) make one
 unfilled box from the lowest to the highest point where they connect. Ignition candles (range 1.5 ATR or more on 1.5x
 average volume or more) count as wicks too and their boxes rank first. A box below the last close is demand (black), one
-above it supply (red). Scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed line follows the mouse
+above it supply (red). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed line follows the mouse
 with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
 
 The base + departure and ignition-candle demand / supply zones tried before were dropped (backtests in AutoTasks

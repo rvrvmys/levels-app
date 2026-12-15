@@ -58,7 +58,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[d
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         yaxis2=None, showlegend=True, legend=dict(orientation="h", x=0, y=1.03), plot_bgcolor="white",
-        hovermode="x", dragmode="zoom", hoverlabel=dict(font_size=12),
+        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12),
     )
     return fig
 
