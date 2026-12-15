@@ -4,9 +4,12 @@ A wick runs from the candle's base (the edge of its body) to its tip: for a swin
 body, for a swing high from the top of the body up to the tip. Two or more wicks (up to MAX_WICKS) that overlap (within a
 small tolerance) are connected into one box. The box runs from the lowest to the highest point where wicks connect (the
 stretch covered by two or more of them). Lows connect with lows, highs with highs. Newest wicks are taken first.
-Ignition candles (a range of IGN_RANGE_ATR x ATR or more on IGN_VOL_MULT x average volume or more; none when the data has no volume) count as wicks even when
-they are not swing points, and boxes holding one rank first.
+Ignition candles (a range of ign_range_atr x ATR or more on ign_vol_mult x average volume or more; none when the data has no volume) count as wicks
+even when they are not swing points, and boxes holding one rank first.
 A box below the last close is demand (black), one above it supply (red): see classify().
+
+Shared file: the same text lives in rvrvmys/levels-app (wick_boxes.py) and rvrvmys/AutoTasks (markethealth/wick_boxes.py).
+Change both together.
 """
 import numpy as np
 import pandas as pd
@@ -58,6 +61,7 @@ def wick_boxes(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float 
     """Boxes in the last display_bars bars of df (pivots use `window` bars each side). Each: kind "L" (made of low wicks)
     / "H" (high wicks), low, high, x0 (oldest wick's index label), x_last, wicks (2..max_wicks), ign (an ignition candle
     is in it), score (recency-weighted wicks, doubled with an ignition candle)."""
+    df = df[~df.index.duplicated(keep="last")]                 # pivots() maps dates to positions: labels must be unique
     n = len(df)
     a = float(atr_series(df).iloc[-1])
     if not a > 0 or n < 20:

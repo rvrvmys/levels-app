@@ -66,6 +66,8 @@ _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
   var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
+  // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
+  function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
   var line = document.createElement("div"), vline = document.createElement("div"), tag = document.createElement("div");
   line.style.cssText = "position:absolute;height:0;border-top:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
@@ -81,7 +83,7 @@ _JS = r"""
     var txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
     var vx = x;                                                   // the vertical line jumps to the nearest candle
     try {
-      var ms = new Date(fl.xaxis.p2d(x - s.l)).getTime(), lo = 0, hi = T.length - 1;
+      var ms = ts(fl.xaxis.p2d(x - s.l)), lo = 0, hi = T.length - 1;
       while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (T[mid] <= ms) lo = mid; else hi = mid; }
       var k = Math.abs(T[lo] - ms) <= Math.abs(T[hi] - ms) ? lo : hi;
       var px = fl.xaxis._offset + fl.xaxis.d2p(T[k]);
@@ -101,7 +103,7 @@ _JS = r"""
     if (ev["xaxis.autorange"] || ev["autosize"]) { busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(function(){ busy = false; }); return; }
     var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
     if (xr[0] === undefined) return;
-    var a = new Date(xr[0]).getTime(), b = new Date(xr[1]).getTime(), lo = Infinity, hi = -Infinity;
+    var a = ts(xr[0]), b = ts(xr[1]), lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
     if (!isFinite(lo)) return;
     var pad = (hi - lo || hi * 0.02) * 0.05;

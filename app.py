@@ -54,8 +54,12 @@ except Exception as exc:
     st.stop()
 
 for tf, cfg in lv.TIMEFRAMES.items():
-    shown, zones, boxes, smas = compute(data[tf], cfg)
     st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
+    try:
+        shown, zones, boxes, smas = compute(data[tf], cfg)
+    except Exception as exc:                   # a new listing with too little history, say
+        st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
+        continue
     page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and wick boxes", zones, boxes, smas,
                              tf == "Weekly", 820)
     if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
