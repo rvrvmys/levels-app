@@ -80,10 +80,17 @@ _JS = r"""
     if (x < s.l || x > s.l + s.w || y < s.t || y > s.t + s.h) { hide(); return; }
     var rg = fl.yaxis.range, price = rg[1] - (y - s.t) / s.h * (rg[1] - rg[0]);
     var txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
-    try { var d = fl.xaxis.p2d(x - s.l); if (d) txt += "  " + String(d).slice(0, 10); } catch (err) {}
+    var vx = x;                                                   // the vertical line jumps to the nearest candle
+    try {
+      var ms = new Date(fl.xaxis.p2d(x - s.l)).getTime(), lo = 0, hi = T.length - 1;
+      while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (T[mid] <= ms) lo = mid; else hi = mid; }
+      var k = Math.abs(T[lo] - ms) <= Math.abs(T[hi] - ms) ? lo : hi;
+      var px = fl.xaxis._offset + fl.xaxis.d2p(T[k]);
+      if (isFinite(px)) { vx = px; txt += "  " + new Date(T[k]).toISOString().slice(0, 10); }
+    } catch (err) {}
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
-    vline.style.left = x + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
+    vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
     tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
   });
   gd.addEventListener("mouseleave", hide);
