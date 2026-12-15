@@ -61,7 +61,9 @@ def test_ignition_candle_joins_a_box_with_one_other_wick_and_ranks_first():
     assert 45 in wb.ignition_bars(df)
     boxes = [b for b in wb.wick_boxes(df, 3, 70) if b["kind"] == "L" and b["low"] < 96]
     assert boxes and boxes[0]["ign"] and boxes[0]["wicks"] == 2
-    assert wb.wick_boxes(bars([tuple(r[:4] + [1e6]) for r in rows]), 3, 70)           # no crash with flat volume
+    novol = bars([tuple(r[:4] + [0.0]) for r in rows])
+    assert wb.ignition_bars(novol) == set()                       # no volume data: no ignition candles (cannot check 'high volume')
+    assert wb.wick_boxes(novol, 3, 70)                            # and no crash
 
 
 def test_high_wicks_make_boxes_above_price_red():

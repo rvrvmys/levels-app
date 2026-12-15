@@ -4,7 +4,7 @@ A wick runs from the candle's base (the edge of its body) to its tip: for a swin
 body, for a swing high from the top of the body up to the tip. Two or more wicks (up to MAX_WICKS) that overlap (within a
 small tolerance) are connected into one box. The box runs from the lowest to the highest point where wicks connect (the
 stretch covered by two or more of them). Lows connect with lows, highs with highs. Newest wicks are taken first.
-Ignition candles (a range of IGN_RANGE_ATR x ATR or more on IGN_VOL_MULT x average volume or more) count as wicks even when
+Ignition candles (a range of IGN_RANGE_ATR x ATR or more on IGN_VOL_MULT x average volume or more; none when the data has no volume) count as wicks even when
 they are not swing points, and boxes holding one rank first.
 A box below the last close is demand (black), one above it supply (red): see classify().
 """
@@ -35,17 +35,18 @@ def pivots(df: pd.DataFrame, window: int):
 
 def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.5, vol_bars: int = 20) -> set[int]:
     """Positions of candles whose range is at least range_atr x the ATR before them on at least vol_mult x the average
-    volume of the vol_bars before (the volume test is skipped when the data has no volume)."""
+    volume of the vol_bars before (an empty set when the data has no volume)."""
     h, l = df["High"].to_numpy(float), df["Low"].to_numpy(float)
     v = df["Volume"].to_numpy(float) if "Volume" in df else np.zeros(len(df))
     a = atr_series(df).to_numpy(float)
-    has_vol = bool(np.nansum(v) > 0)
+    if not np.nansum(v) > 0:                 # no volume data (an index): "high volume" cannot be checked, so no ignition candles
+        return set()
     out = set()
     for i in range(15, len(df)):
         if not a[i - 1] > 0 or h[i] - l[i] < range_atr * a[i - 1]:
             continue
         vb = v[max(0, i - vol_bars):i]
-        if has_vol and not (len(vb) and vb.mean() > 0 and v[i] >= vol_mult * vb.mean()):
+        if not (len(vb) and vb.mean() > 0 and v[i] >= vol_mult * vb.mean()):
             continue
         out.add(i)
     return out

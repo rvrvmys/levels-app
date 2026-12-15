@@ -7,7 +7,6 @@
 """
 import json
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -21,10 +20,10 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
     return [d.strftime("%Y-%m-%d") for d in days.difference(df.index.normalize())]
 
 
-def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[dict], smas: dict[int, pd.Series],
+def build_figure(df: pd.DataFrame, title: str, zones: list[dict], boxes: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance" / "Demand" / "Supply"), label, optional x0.
-    hlines: wick boxes: low, high, x0 (oldest wick), color, label."""
+    boxes: wick boxes: low, high, x0 (oldest wick), color, label."""
     x = df.index
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
@@ -42,7 +41,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[d
                       fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
-    for hl in hlines:                       # wick boxes: unfilled, thin border (black = demand, below the last close; red = supply, above it)
+    for hl in boxes:                       # wick boxes: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=1.4))
         fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,
@@ -57,7 +56,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[d
         yaxis=dict(range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
-        yaxis2=None, showlegend=True, legend=dict(orientation="h", x=0, y=1.03), plot_bgcolor="white",
+        showlegend=True, legend=dict(orientation="h", x=0, y=1.03), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12),
     )
     return fig
@@ -112,9 +111,9 @@ _JS = r"""
 """
 
 
-def chart_html(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[dict], smas: dict[int, pd.Series],
+def chart_html(df: pd.DataFrame, title: str, zones: list[dict], boxes: list[dict], smas: dict[int, pd.Series],
                weekly: bool, height: int = 820, inline_js: bool = False) -> str:
-    fig = build_figure(df, title, zones, hlines, smas, weekly, height)
+    fig = build_figure(df, title, zones, boxes, smas, weekly, height)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
                        config=dict(scrollZoom=True, displaylogo=False, doubleClick="reset",
