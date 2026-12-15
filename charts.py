@@ -39,7 +39,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[d
         demand = z["type"] in ("Support", "Demand")
         col = GREEN if demand else RED
         fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
-                      fillcolor=col, opacity=0.28, line=dict(color=col, width=1), layer="below")
+                      fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
     for hl in hlines:                       # wick boxes: unfilled, thin border (black = demand, below the last close; red = supply, above it)
