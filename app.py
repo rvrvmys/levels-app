@@ -1,5 +1,5 @@
 """Streamlit page: enter a ticker, get interactive daily (1Y) and weekly (2Y) candlestick charts with the swing
-support / resistance zones (spy_qqq_levels.py, unchanged) and wick boxes (wick_boxes.py) drawn over them."""
+support / resistance zones (spy_qqq_levels.py, unchanged) and wick boxes (zone_tools.py) drawn over them."""
 import importlib
 import warnings
 
@@ -8,7 +8,7 @@ import streamlit.components.v1 as components
 
 import charts
 import spy_qqq_levels as lv
-import wick_boxes as wb
+import zone_tools as wb
 
 # Streamlit Cloud keeps its Python process across a redeploy, so a module imported before an update stays old:
 # reload the helper modules on every run.
@@ -60,12 +60,13 @@ for tf, cfg in lv.TIMEFRAMES.items():
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
+    height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so boxes and zones do not pile up
     page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and wick boxes", zones, boxes, smas,
-                             tf == "Weekly", 820)
+                             tf == "Weekly", height)
     if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
-        st.iframe(page, height=830)
+        st.iframe(page, height=height + 10)
     else:
-        components.html(page, height=830)
+        components.html(page, height=height + 10)
     with st.expander(f"{tf}: zones and wick boxes"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
         st.write("**Wick boxes**", [b["label"] for b in boxes])

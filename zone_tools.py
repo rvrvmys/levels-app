@@ -1,4 +1,6 @@
-"""Wick boxes: horizontal boxes where swing wicks connect.
+"""Zone tools shared by the levels app and the AutoTasks reports: wick boxes, the broken-zone rule and the chart height.
+
+Wick boxes: horizontal boxes where swing wicks connect.
 
 A wick runs from the candle's base (the edge of its body) to its tip: for a swing low from the tip up to the bottom of the
 body, for a swing high from the top of the body up to the tip. Two or more wicks (up to MAX_WICKS) that overlap (within a
@@ -8,7 +10,11 @@ Ignition candles (a range of ign_range_atr x ATR or more on ign_vol_mult x avera
 even when they are not swing points, and boxes holding one rank first.
 A box below the last close is demand (black), one above it supply (red): see classify().
 
-Shared file: the same text lives in rvrvmys/levels-app (wick_boxes.py) and rvrvmys/AutoTasks (markethealth/wick_boxes.py).
+Broken zones (owner, 2026-11-22 / 12-15): a support / resistance zone price went straight through RETIRE_CROSSINGS times since
+its last swing point is dropped (build_zones_retiring).
+Tall charts (owner, 2026-12-15): height_factor() grows a chart's height with the price range it shows so boxes do not overlap.
+
+Shared file: the same text lives in rvrvmys/levels-app (zone_tools.py) and rvrvmys/AutoTasks (markethealth/zone_tools.py).
 Change both together.
 """
 import numpy as np
@@ -124,3 +130,56 @@ def classify(boxes: list[dict], close: float) -> list[dict]:
                         label=f"{'Demand' if demand else 'Supply'} {b['low']:.2f}–{b['high']:.2f} "
                               f"({b['wicks']} wicks{', ignition' if b['ign'] else ''})"))
     return out
+
+
+# --------------------------------------------------------------------------
+# Broken support / resistance zones
+# --------------------------------------------------------------------------
+RETIRE_CROSSINGS = 2
+
+
+def crossings(closes: np.ndarray, low: float, high: float) -> int:
+    """How many times closes went straight through [low, high]: from below low to above high, or back."""
+    side = np.where(closes > high, 1, np.where(closes < low, -1, 0))
+    side = side[side != 0]
+    return int((side[1:] != side[:-1]).sum()) if len(side) > 1 else 0
+
+
+def build_zones_retiring(given_build_zones, df: pd.DataFrame, window: int, max_zones: int, retire: int | None = RETIRE_CROSSINGS):
+    """The script's build_zones (`given_build_zones`) without the zones price went straight through `retire` times since their
+    last pivot; the same choice of the strongest (half each side of the price) over the zones left. Each zone also gets
+    "flipped": crossed once since its last pivot. retire None keeps every zone, as the script was given."""
+    if retire is None:
+        return given_build_zones(df, window, max_zones)
+    every = given_build_zones(df, window, 10 ** 6)        # all of them (the cut below is the script's own)
+    if not every:
+        return every
+    closes = df["Close"].to_numpy(float)
+    swings = pivots(df, window)
+    kept = []
+    for z in every:
+        last = max((i for i, p, _ in swings if z["low"] <= p <= z["high"]), default=None)
+        crossed = crossings(closes[last + 1:], z["low"], z["high"]) if last is not None else 0
+        if crossed < retire:
+            kept.append(dict(z, flipped=crossed == 1))
+    kept.sort(key=lambda z: z["score"], reverse=True)       # the script's choice, as in build_zones
+    supports = [z for z in kept if z["type"] == "Support"]
+    resists = [z for z in kept if z["type"] == "Resistance"]
+    half = max_zones // 2
+    chosen = supports[:half] + resists[:half]
+    leftovers = [z for z in kept if z not in chosen]
+    chosen += leftovers[:max_zones - len(chosen)]
+    chosen.sort(key=lambda z: z["mid"], reverse=True)
+    return chosen
+
+
+# --------------------------------------------------------------------------
+# Chart height
+# --------------------------------------------------------------------------
+def height_factor(df: pd.DataFrame, base_log_range: float = 0.25, per_log: float = 1.5, cap: float = 2.5) -> float:
+    """1.0 for a chart whose bars span up to about a quarter in price (SPY's year), growing with the log of high / low beyond
+    that, at most `cap`: multiply the chart's usual height by it so boxes and zones of a big mover do not pile up."""
+    lo, hi = float(df["Low"].min()), float(df["High"].max())
+    if not lo > 0 or hi <= lo:
+        return 1.0
+    return float(min(cap, max(1.0, 1.0 + per_log * (np.log(hi / lo) - base_log_range))))

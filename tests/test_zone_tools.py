@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import wick_boxes as wb  # noqa: E402
+import zone_tools as wb  # noqa: E402
 
 
 def bars(rows, start="2025-01-02"):
@@ -86,3 +86,29 @@ def test_atr_and_pivots_are_the_scripts_own():
     df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=pd.bdate_range("2025-01-02", periods=120))
     assert abs(wb.atr_series(df).iloc[-1] - lv.atr(df)) < 1e-9
     assert [(df.index[i], p, k) for i, p, k in wb.pivots(df, 3)] == [(d, float(p), k) for d, p, k in lv.find_pivots(df, 3)]
+
+
+def test_height_factor_grows_with_the_price_range():
+    def frame(lo, hi):
+        return pd.DataFrame({"Open": [lo, hi], "High": [hi, hi], "Low": [lo, lo], "Close": [hi, hi], "Volume": 1.0}, index=pd.bdate_range("2025-01-02", periods=2))
+    assert wb.height_factor(frame(100, 120)) == 1.0                      # a quarter or less: the usual height
+    assert 1.5 < wb.height_factor(frame(100, 200)) < 2.5                 # doubled
+    assert wb.height_factor(frame(100, 1000)) == 2.5                     # capped
+    assert wb.height_factor(frame(0, 10)) == 1.0                         # no sensible range
+
+
+def test_broken_zones_are_retired_and_one_crossing_flips():
+    import spy_qqq_levels as lv
+    lv.RETIRE_CROSSINGS = 2
+    r = np.random.default_rng(7)
+    c = 100 + np.cumsum(r.normal(0, 1.2, 260))
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.bdate_range("2025-01-02", periods=260))
+    every = lv._given_build_zones(df, 5, 10 ** 6)
+    kept = lv.build_zones(df, 5, 10 ** 6)
+    assert len(kept) < len(every) and all("flipped" in z for z in kept)
+    lv.RETIRE_CROSSINGS = None
+    try:
+        assert len(lv.build_zones(df, 5, 10 ** 6)) == len(every)         # None keeps every zone, as the script was given
+    finally:
+        lv.RETIRE_CROSSINGS = 2
+    assert wb.crossings(np.array([9, 11, 12, 9.5, 8]), 10, 11.5) == 2

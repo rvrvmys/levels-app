@@ -319,5 +319,18 @@ def main():
 
 
 
+# ===== levels-app glue (added; everything above is the original script, adjusted prices aside) =====
+# Broken zones (owner, 2026-11-22 for the reports and stdist, 2026-12-15 here): a zone price went straight through
+# RETIRE_CROSSINGS times since its last pivot is left out and the next strongest takes its place; one crossing flips it.
+# The rule lives once, in zone_tools.py (shared with AutoTasks). None keeps every zone, as the script was given.
+RETIRE_CROSSINGS = 2
+_given_build_zones = build_zones
+
+
+def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa: F811 (main() and the app call this name)
+    import zone_tools
+    return zone_tools.build_zones_retiring(_given_build_zones, df, window, max_zones, RETIRE_CROSSINGS)
+
+
 if __name__ == "__main__":
     main()
