@@ -1,0 +1,117 @@
+"""Interactive candlestick charts (Plotly) for the levels app, returned as self-contained HTML for st.components.
+
+* candles drawn from the bars, y axis fitted to the candles (not the zones), re-fitted to the visible candles when you
+  zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click to reset
+* a horizontal line follows the mouse with the price (and % from the last close) and the date under it
+* zones as bands from where they start to the right edge; black bold horizontal lines connecting wicks; SMAs
+"""
+import json
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+
+SMA_COLORS = {21: "#1F5BD8", 50: "#6a1b9a", 200: "#FF8C00"}
+GREEN, RED = "#2E9E4F", "#E04646"
+UP, DOWN = "#26A69A", "#EF5350"
+
+
+def _missing_days(df: pd.DataFrame) -> list[str]:
+    days = pd.bdate_range(df.index[0], df.index[-1])
+    return [d.strftime("%Y-%m-%d") for d in days.difference(df.index.normalize())]
+
+
+def build_figure(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[dict], smas: dict[int, pd.Series],
+                 weekly: bool, height: int = 820) -> go.Figure:
+    """zones: dicts with low, high, type ("Support" / "Resistance" / "Demand" / "Supply"), label, optional x0.
+    hlines: dicts with price, x0 (label of the oldest wick), label."""
+    x = df.index
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
+                                 increasing_line_color=UP, decreasing_line_color=DOWN,
+                                 increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
+    for length, s in smas.items():
+        fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
+                                 line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
+    pad_days = 60 if weekly else 12
+    end = x[-1] + pd.Timedelta(days=pad_days)
+    for z in zones:
+        demand = z["type"] in ("Support", "Demand")
+        col = GREEN if demand else RED
+        fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
+                      fillcolor=col, opacity=0.28, line=dict(color=col, width=1), layer="below")
+        fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
+                           text=z["label"], font=dict(size=10, color="#222"), align="left")
+    for hl in hlines:
+        fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=hl["price"], y1=hl["price"], xref="x", yref="y",
+                      line=dict(color=hl.get("color", "#000000"), width=3.5))
+        fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["price"], yref="y", yanchor="bottom", showarrow=False,
+                           text=hl["label"], font=dict(size=10, color=hl.get("color", "#000000")), bgcolor="rgba(255,255,255,0.7)")
+    lo, hi = float(df["Low"].min()), float(df["High"].max())
+    span = (hi - lo) or max(hi, 1.0) * 0.1
+    fig.update_layout(
+        title=dict(text=title, x=0.01, font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=50, b=40),
+        xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
+                   rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
+                   showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y"),
+        yaxis=dict(range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
+                   showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
+                   fixedrange=False, showspikes=False),
+        yaxis2=None, showlegend=True, legend=dict(orientation="h", x=0, y=1.03), plot_bgcolor="white",
+        hovermode="x", dragmode="zoom", hoverlabel=dict(font_size=12),
+    )
+    return fig
+
+
+_JS = r"""
+(function(){
+  var gd = document.getElementById("%(id)s");
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
+  var wrap = gd.parentElement; wrap.style.position = "relative";
+  var line = document.createElement("div"), tag = document.createElement("div");
+  line.style.cssText = "position:absolute;height:0;border-top:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
+  tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#111;color:#fff;font:12px/1.2 sans-serif;padding:3px 6px;border-radius:3px;white-space:nowrap";
+  wrap.appendChild(line); wrap.appendChild(tag);
+  function hide(){ line.style.display = tag.style.display = "none"; }
+  gd.addEventListener("mousemove", function(e){
+    var fl = gd._fullLayout; if (!fl || !fl._size) return;
+    var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
+    if (x < s.l || x > s.l + s.w || y < s.t || y > s.t + s.h) { hide(); return; }
+    var rg = fl.yaxis.range, price = rg[1] - (y - s.t) / s.h * (rg[1] - rg[0]);
+    var txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
+    try { var d = fl.xaxis.p2d(x - s.l); if (d) txt += "  " + String(d).slice(0, 10); } catch (err) {}
+    line.style.display = tag.style.display = "block";
+    line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
+    tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
+  });
+  gd.addEventListener("mouseleave", hide);
+  var busy = false;
+  gd.on("plotly_relayout", function(ev){
+    if (busy) return;
+    var keys = Object.keys(ev);
+    if (keys.some(function(k){ return k.indexOf("yaxis") === 0; })) return;     // a manual y zoom is kept
+    if (ev["xaxis.autorange"] || ev["autosize"]) { busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(function(){ busy = false; }); return; }
+    var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
+    if (xr[0] === undefined) return;
+    var a = new Date(xr[0]).getTime(), b = new Date(xr[1]).getTime(), lo = Infinity, hi = -Infinity;
+    for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
+    if (!isFinite(lo)) return;
+    var pad = (hi - lo || hi * 0.02) * 0.05;
+    busy = true; Plotly.relayout(gd, {"yaxis.range": [lo - pad, hi + pad]}).then(function(){ busy = false; });
+  });
+})();
+"""
+
+
+def chart_html(df: pd.DataFrame, title: str, zones: list[dict], hlines: list[dict], smas: dict[int, pd.Series],
+               weekly: bool, height: int = 820, inline_js: bool = False) -> str:
+    fig = build_figure(df, title, zones, hlines, smas, weekly, height)
+    div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
+    html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
+                       config=dict(scrollZoom=True, displaylogo=False, doubleClick="reset",
+                                   modeBarButtonsToRemove=["lasso2d", "select2d"]))
+    r = fig.layout.yaxis.range
+    js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
+                    lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
+                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]))
+    return f"<!doctype html><html><body style='margin:0'>{html}<script>{js}</script></body></html>"
