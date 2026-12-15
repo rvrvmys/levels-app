@@ -3,6 +3,7 @@
 A  swing support / resistance zones (spy_qqq_levels.py, as before: pivots clustered by price)
 B  demand / supply zones (demand_supply.py): v2 ignition candle with volume + its base, flipping once broken; v1 small-candle base + 2 ATR departure
 Both with thin wick boxes."""
+import importlib
 import warnings
 
 import streamlit as st
@@ -11,6 +12,11 @@ import streamlit.components.v1 as components
 import charts
 import demand_supply as ds
 import spy_qqq_levels as lv
+
+# Streamlit Cloud keeps its Python process across a redeploy, so a module imported before an update stays old
+# (this page failed with "no attribute ignition_zones"): reload the helper modules on every run.
+for _m in (ds, charts):
+    importlib.reload(_m)
 
 st.set_page_config(page_title="Demand / Supply Levels", layout="wide")
 st.title("Demand / supply levels")
