@@ -79,3 +79,40 @@ def test_high_wicks_make_blue_boxes():
             rows[j][1] = min(rows[j][1], 101)
     boxes = [b for b in ds.wick_boxes(bars([tuple(r) for r in rows]), 3, 70, tol_atr=0.15) if b["kind"] == "H" and b["high"] > 105]
     assert len(boxes) == 1 and boxes[0]["color"] == "#0057FF" and boxes[0]["wicks"] == 2
+
+
+def ign_rows(vol=4e6):
+    """decline, a wide base, then an ignition candle on volume, then drift above."""
+    base = [(101.0, 102.5, 99.0, 100.0, 1e6), (100.0, 102.0, 99.2, 101.5, 1e6)]
+    ign = [(101.6, 106.4, 101.3, 106.0, vol)]
+    return drift(40, 130, 108, 1.4) + base + ign + drift(8, 106, 108, 1.4) + drift(10, 108, 108.5, 1.4)
+
+
+def test_ignition_demand_zone_marks_the_base_with_wicks():
+    df = bars(ign_rows())
+    z = [z for z in ds.detect_ignition(df) if z["i1"] == 42][0]
+    assert z["type"] == "Demand" and z["status"] == "fresh" and z["vol_ratio"] >= 3
+    assert abs(z["low"] - 99.0) < 1e-9 and abs(z["high"] - 102.5) < 1e-9 and z["base_bars"] == 2
+    assert z["depart_atr"] >= 1.25
+
+
+def test_ignition_needs_volume():
+    df = bars(ign_rows(vol=1.1e6))
+    assert [z for z in ds.detect_ignition(df) if z["i1"] == 42] == []
+    assert [z for z in ds.detect_ignition(df, p=ds.IgnitionParams(vol_mult=0)) if z["i1"] == 42]
+
+
+def test_ignition_zone_flips_when_broken_once_and_dies_when_broken_again():
+    rows = ign_rows()
+    broken = bars(rows + [(104, 104.5, 96.5, 97.0, 2e6)] + drift(4, 97, 97.5, 1.0))        # close below 99: demand -> supply
+    z = [z for z in ds.detect_ignition(broken) if z["i1"] == 42][0]
+    assert z["type"] == "Supply" and z["origin"] == "Demand" and z["flipped"] and z["break_x"] == broken.index[61]
+    again = bars(rows + [(104, 104.5, 96.5, 97.0, 2e6)] + drift(2, 97, 97.5, 1.0) + [(98, 104, 97.5, 103.5, 2e6)])   # close above 102.5
+    assert [z for z in ds.detect_ignition(again) if z["i1"] == 42] == []
+
+
+def test_ignition_supply_mirror():
+    mirror = [(o, 260 - l, 260 - h, 260 - c, vol) for (o, h, l, c, vol) in [(r[0], r[1], r[2], r[3], r[4]) for r in ign_rows()]]
+    mirror = [(260 - r[0], 260 - r[2], 260 - r[1], 260 - r[3], r[4]) for r in ign_rows()]
+    zs = [z for z in ds.detect_ignition(bars(mirror)) if z["i1"] == 42]
+    assert zs and zs[0]["type"] == "Supply"

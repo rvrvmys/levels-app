@@ -152,6 +152,127 @@ def demand_supply_zones(df: pd.DataFrame, window: int, p: Params = DEFAULT, weig
 
 
 # --------------------------------------------------------------------------
+# Version 2: ignition candle + the base it took off from
+# --------------------------------------------------------------------------
+@dataclass(frozen=True)
+class IgnitionParams:
+    atr_len: int = 14
+    depart_atr: float = 1.25          # a close this many ATR beyond the base ...
+    depart_bars: int = 3              # ... within this many candles, the ignition candle included
+    ign_range_atr: float = 1.0        # the ignition candle's high-low at least this many ATR
+    ign_close_frac: float = 0.35      # and it closes in the top (up) / bottom (down) this fraction of its range
+    vol_mult: float = 1.5             # the ignition candle's volume at least this x the average of vol_bars before (0 = off)
+    vol_bars: int = 20
+    base_max: int = 5                 # the base: up to this many candles before the ignition candle ...
+    base_range_frac: float = 0.75     # ... each no taller than this fraction of the ignition candle's range and closing inside the base
+    base_height_atr: float = 2.0      # the whole base no taller than this many ATR (oldest candles dropped until it fits)
+    swing_bars: int = 20
+    flips: int = 1                    # broken once it turns the other way (demand -> supply); broken again: dropped
+    max_zones: int = 6
+
+
+IGNITION = IgnitionParams()
+
+
+def detect_ignition(df: pd.DataFrame, window: int | None = None, p: IgnitionParams = IGNITION,
+                    include_invalid: bool = False) -> list[dict]:
+    """Zones from ignition candles: a strong candle that takes off with volume out of a base. A bullish ignition marks
+    its base (the candles just before, wicks included) as demand; a bearish one marks supply. The zone stays in force
+    until a close goes through its far side; it then becomes the opposite kind (broken demand = supply, "flipped") and,
+    broken again, is dropped. Zone dicts as detect(), plus "origin" (the kind it was born as), "flipped", "break_x"."""
+    n = len(df)
+    if n < p.atr_len + p.base_max + p.depart_bars + 3:
+        return []
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    v = df["Volume"].to_numpy(float) if "Volume" in df else np.zeros(n)
+    has_vol = bool(np.nansum(v) > 0)
+    a = atr_series(df, p.atr_len).to_numpy(float)
+    first = max(p.atr_len + 1, 0 if window is None else n - window)
+    found = []
+    for d in range(first + 1, n):
+        ref = a[d - 1]
+        rng = h[d] - l[d]
+        if not ref > 0 or rng < p.ign_range_atr * ref or c[d] == o[d]:
+            continue
+        up = c[d] > o[d]
+        loc = (c[d] - l[d]) / rng if up else (h[d] - c[d]) / rng
+        if loc < 1 - p.ign_close_frac:
+            continue
+        vb = v[max(0, d - p.vol_bars):d]
+        vol_ratio = float(v[d] / vb.mean()) if has_vol and len(vb) and vb.mean() > 0 else float("nan")
+        if p.vol_mult and has_vol and not (vol_ratio >= p.vol_mult):
+            continue
+        length = 1                                      # the base: the candles just before, not taller than the ignition's range
+        while (length < p.base_max and d - length - 1 >= first - p.base_max
+               and (h[d - length - 1] - l[d - length - 1]) <= p.base_range_frac * rng
+               and l[d - length:d].min() <= c[d - length - 1] <= h[d - length:d].max()):   # it closed inside the base so far
+            length += 1
+        s = d - length
+        while length > 1 and h[s:d].max() - l[s:d].min() > p.base_height_atr * ref:
+            length -= 1
+            s = d - length
+        hi, lo = float(h[s:d].max()), float(l[s:d].min())
+        if hi - lo > p.base_height_atr * ref or s < first:
+            continue
+        end = min(d + p.depart_bars - 1, n - 1)
+        if up:
+            if c[d] <= hi:
+                continue
+            move = (c[d:end + 1].max() - hi) / ref
+            structure = bool(c[d:end + 1].max() > h[max(0, s - p.swing_bars):s].max())
+        else:
+            if c[d] >= lo:
+                continue
+            move = (lo - c[d:end + 1].min()) / ref
+            structure = bool(c[d:end + 1].min() < l[max(0, s - p.swing_bars):s].min())
+        if move < p.depart_atr:
+            continue
+        role, origin, flips, tests, touched, broke = ("Demand" if up else "Supply"), ("Demand" if up else "Supply"), 0, 0, False, None
+        invalid = False
+        for j in range(min(d + p.depart_bars, n), n):
+            if role == "Demand":
+                hit, through = l[j] <= hi, c[j] < lo
+            else:
+                hit, through = h[j] >= lo, c[j] > hi
+            if through:
+                if flips >= p.flips:
+                    invalid = True
+                    break
+                flips, role, tests, touched, broke = flips + 1, ("Supply" if role == "Demand" else "Demand"), 0, False, df.index[j]
+            elif hit:
+                if not touched:
+                    tests += 1
+                touched = True
+            else:
+                touched = False
+        if invalid and not include_invalid:
+            continue
+        status = "invalidated" if invalid else ("tested" if tests else "fresh")
+        z = {"type": role, "origin": origin, "flipped": flips > 0, "break_x": broke, "low": lo, "high": hi, "mid": (lo + hi) / 2,
+             "x0": df.index[s], "x1": df.index[d], "i0": s, "i1": d, "depart_atr": float(move), "base_bars": length,
+             "base_atr": float((hi - lo) / ref), "vol_ratio": vol_ratio, "structure": structure, "status": status, "tests": tests}
+        z["score"] = score_ignition(z)
+        found.append(z)
+    found.sort(key=lambda z: z["score"], reverse=True)
+    kept = []
+    for z in found:
+        if not any(k["type"] == z["type"] and z["low"] <= k["high"] and k["low"] <= z["high"] for k in kept):
+            kept.append(z)
+    return kept
+
+
+def score_ignition(z: dict) -> float:
+    vol = 1.0 if np.isnan(z["vol_ratio"]) else min(z["vol_ratio"], 4.0) / 4.0 * 2.0
+    fresh = {"fresh": 2.0, "tested": 1.0 if z["tests"] < 3 else 0.0, "invalidated": 0.0}[z["status"]]
+    return float(min(z["depart_atr"], 4.0) / 4.0 * 3.0 + vol + (1.0 if z["structure"] else 0.0) + fresh
+                 - (0.5 if z["flipped"] else 0.0))
+
+
+def ignition_zones(df: pd.DataFrame, window: int, p: IgnitionParams = IGNITION, weight: float = 0.0) -> list[dict]:
+    return select(detect_ignition(df, window, p), p.max_zones, weight)
+
+
+# --------------------------------------------------------------------------
 # Horizontal wick levels
 # --------------------------------------------------------------------------
 def pivots(df: pd.DataFrame, window: int):
