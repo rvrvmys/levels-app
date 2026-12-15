@@ -1,0 +1,77 @@
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import wick_boxes as wb  # noqa: E402
+
+
+def bars(rows, start="2025-01-02"):
+    return pd.DataFrame(rows, columns=["Open", "High", "Low", "Close", "Volume"], index=pd.bdate_range(start, periods=len(rows)))
+
+
+def flat(n=70, price=105.0, rng=1.0):
+    """A sine-wave background (no tied highs / lows) far above the wicks the tests add."""
+    out = []
+    for i in range(n):
+        p = price + 3 * np.sin(i / 4.0 + 0.3 * np.sin(i))
+        out.append([p, p + rng / 2, p - rng / 2, p, 1e6])
+    return out
+
+
+def put_low(rows, i, tip, body_bottom):
+    rows[i][2] = tip
+    rows[i][0] = rows[i][3] = body_bottom
+    for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):            # neighbours stay higher so bar i is a swing low
+        rows[j][2] = max(rows[j][2], body_bottom + 1.0)
+
+
+def test_two_to_six_overlapping_low_wicks_make_one_demand_box():
+    rows = flat()
+    for i, (tip, body) in zip((12, 24, 36, 48), ((90.0, 94.0), (91.0, 95.0), (92.0, 93.0), (90.5, 94.5))):
+        put_low(rows, i, tip, body)
+    df = bars([tuple(r) for r in rows])
+    boxes = [b for b in wb.wick_boxes(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
+    assert len(boxes) == 1 and boxes[0]["wicks"] == 4 and boxes[0]["x0"] == df.index[12]
+    assert abs(boxes[0]["low"] - 90.5) < 1e-9 and abs(boxes[0]["high"] - 94.5) < 1e-9     # lowest .. highest connection point
+    c = wb.classify(boxes, 100.0)[0]
+    assert c["side"] == "Demand" and c["color"] == "#000000"
+    assert wb.classify(boxes, 80.0)[0]["side"] == "Supply" and wb.classify(boxes, 80.0)[0]["color"] == "#D32F2F"
+
+
+def test_no_box_when_wicks_do_not_overlap_and_at_most_six_join():
+    rows = flat()
+    put_low(rows, 12, 90.0, 92.0)
+    put_low(rows, 30, 80.0, 82.0)
+    assert [b for b in wb.wick_boxes(bars([tuple(r) for r in rows]), 3, 70) if b["kind"] == "L" and b["low"] < 95] == []
+    rows = flat(100)
+    for k, i in enumerate(range(10, 90, 10)):                      # eight overlapping lows
+        put_low(rows, i, 90.0 + 0.1 * k, 94.0)
+    boxes = [b for b in wb.wick_boxes(bars([tuple(r) for r in rows]), 3, 100) if b["kind"] == "L" and b["low"] < 95]
+    assert max(b["wicks"] for b in boxes) == 6
+
+
+def test_ignition_candle_joins_a_box_with_one_other_wick_and_ranks_first():
+    rows = flat()
+    put_low(rows, 20, 90.0, 94.0)
+    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]                    # ignition: 16 range = way over 1.5 ATR, 6x volume; its low wick 92..100.5
+    df = bars([tuple(r) for r in rows])
+    assert 45 in wb.ignition_bars(df)
+    boxes = [b for b in wb.wick_boxes(df, 3, 70) if b["kind"] == "L" and b["low"] < 96]
+    assert boxes and boxes[0]["ign"] and boxes[0]["wicks"] == 2
+    assert wb.wick_boxes(bars([tuple(r[:4] + [1e6]) for r in rows]), 3, 70)           # no crash with flat volume
+
+
+def test_high_wicks_make_boxes_above_price_red():
+    rows = flat()
+    for i, (top, body) in ((20, (110.0, 106.0)), (45, (110.6, 107.0))):
+        rows[i][1] = top
+        rows[i][0] = rows[i][3] = body
+        for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):
+            rows[j][1] = min(rows[j][1], body - 1.0)
+    boxes = [b for b in wb.wick_boxes(bars([tuple(r) for r in rows]), 3, 70) if b["kind"] == "H" and b["high"] > 105]
+    assert len(boxes) == 1
+    c = wb.classify(boxes, 100.0)[0]
+    assert c["side"] == "Supply" and c["color"] == "#D32F2F"
