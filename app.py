@@ -1,5 +1,5 @@
 """Streamlit page: enter a ticker, get interactive daily (1Y) and weekly (2Y) candlestick charts with the swing
-support / resistance zones (spy_qqq_levels.py, unchanged) and wick boxes (zone_tools.py) drawn over them."""
+support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zones (zone_tools.py) drawn over them."""
 import importlib
 import warnings
 
@@ -17,7 +17,7 @@ for _m in (wb, charts):
 
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
-st.caption("Support / resistance zones (green / red bands) with wick boxes over them. A wick box joins 2 to 6 swing wicks "
+st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone joins 2 to 6 swing wicks "
            "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume); "
            "it spans the lowest to the highest point where they connect. Black box = below the last close (support), "
            "red box = above it (resistance). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
@@ -34,9 +34,9 @@ def compute(raw, cfg: dict):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
-    boxes = wb.classify(wb.wick_boxes(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]))
+    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]))
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
-    return shown, zones, boxes, smas
+    return shown, zones, sd_zones, smas
 
 
 with st.form("f"):
@@ -56,17 +56,17 @@ except Exception as exc:
 for tf, cfg in lv.TIMEFRAMES.items():
     st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
     try:
-        shown, zones, boxes, smas = compute(data[tf], cfg)
+        shown, zones, sd_zones, smas = compute(data[tf], cfg)
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
-    height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so boxes and zones do not pile up
-    page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and wick boxes", zones, boxes, smas,
+    height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
+    page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and supply / demand zones", zones, sd_zones, smas,
                              tf == "Weekly", height)
     if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
         st.iframe(page, height=height + 10)
     else:
         components.html(page, height=height + 10)
-    with st.expander(f"{tf}: zones and wick boxes"):
+    with st.expander(f"{tf}: zones and supply / demand zones"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
-        st.write("**Wick boxes**", [b["label"] for b in boxes])
+        st.write("**Supply / demand zones**", [b["label"] for b in sd_zones])
