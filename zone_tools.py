@@ -8,7 +8,7 @@ small tolerance) are connected into one box. The box runs from the lowest to the
 stretch covered by two or more of them). Lows connect with lows, highs with highs. Newest wicks are taken first.
 Ignition candles (a range of ign_range_atr x ATR or more on ign_vol_mult x average volume or more; none when the data has no volume) count as wicks
 even when they are not swing points, and boxes holding one rank first.
-A box below the last close is demand (black), one above it supply (red): see classify().
+A box below the last close is support (black), one above it resistance (red): see classify().
 
 Broken zones (owner, 2026-11-22 / 12-15): a support / resistance zone price went straight through RETIRE_CROSSINGS times since
 its last swing point is dropped (build_zones_retiring).
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 MAX_WICKS = 6
-DEMAND_COLOR, SUPPLY_COLOR = "#000000", "#D32F2F"
+BOX_SUPPORT_COLOR, BOX_RESISTANCE_COLOR = "#000000", "#D32F2F"
 
 
 def atr_series(df: pd.DataFrame, length: int = 14) -> pd.Series:
@@ -122,12 +122,12 @@ def wick_boxes(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float 
 
 
 def classify(boxes: list[dict], close: float) -> list[dict]:
-    """Below the last close: demand (black). Above it: supply (red). A box the close is inside goes by its middle."""
+    """Below the last close: support (black). Above it: resistance (red). A box the close is inside goes by its middle."""
     out = []
     for b in boxes:
-        demand = (b["low"] + b["high"]) / 2 <= close
-        out.append(dict(b, side="Demand" if demand else "Supply", color=DEMAND_COLOR if demand else SUPPLY_COLOR,
-                        label=f"{'Demand' if demand else 'Supply'} {b['low']:.2f}–{b['high']:.2f} "
+        support = (b["low"] + b["high"]) / 2 <= close
+        out.append(dict(b, side="Support" if support else "Resistance", color=BOX_SUPPORT_COLOR if support else BOX_RESISTANCE_COLOR,
+                        label=f"{'Support' if support else 'Resistance'} box {b['low']:.2f}–{b['high']:.2f} "
                               f"({b['wicks']} wicks{', ignition' if b['ign'] else ''})"))
     return out
 

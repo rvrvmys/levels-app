@@ -28,7 +28,7 @@ def put_low(rows, i, tip, body_bottom):
         rows[j][2] = max(rows[j][2], body_bottom + 1.0)
 
 
-def test_two_to_six_overlapping_low_wicks_make_one_demand_box():
+def test_two_to_six_overlapping_low_wicks_make_one_support_box():
     rows = flat()
     for i, (tip, body) in zip((12, 24, 36, 48), ((90.0, 94.0), (91.0, 95.0), (92.0, 93.0), (90.5, 94.5))):
         put_low(rows, i, tip, body)
@@ -37,8 +37,8 @@ def test_two_to_six_overlapping_low_wicks_make_one_demand_box():
     assert len(boxes) == 1 and boxes[0]["wicks"] == 4 and boxes[0]["x0"] == df.index[12]
     assert abs(boxes[0]["low"] - 90.5) < 1e-9 and abs(boxes[0]["high"] - 94.5) < 1e-9     # lowest .. highest connection point
     c = wb.classify(boxes, 100.0)[0]
-    assert c["side"] == "Demand" and c["color"] == "#000000"
-    assert wb.classify(boxes, 80.0)[0]["side"] == "Supply" and wb.classify(boxes, 80.0)[0]["color"] == "#D32F2F"
+    assert c["side"] == "Support" and c["color"] == "#000000"
+    assert wb.classify(boxes, 80.0)[0]["side"] == "Resistance" and wb.classify(boxes, 80.0)[0]["color"] == "#D32F2F"
 
 
 def test_no_box_when_wicks_do_not_overlap_and_at_most_six_join():
@@ -76,7 +76,7 @@ def test_high_wicks_make_boxes_above_price_red():
     boxes = [b for b in wb.wick_boxes(bars([tuple(r) for r in rows]), 3, 70) if b["kind"] == "H" and b["high"] > 105]
     assert len(boxes) == 1
     c = wb.classify(boxes, 100.0)[0]
-    assert c["side"] == "Supply" and c["color"] == "#D32F2F"
+    assert c["side"] == "Resistance" and c["color"] == "#D32F2F"
 
 
 def test_atr_and_pivots_are_the_scripts_own():

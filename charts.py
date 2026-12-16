@@ -22,7 +22,7 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], boxes: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820) -> go.Figure:
-    """zones: dicts with low, high, type ("Support" / "Resistance" / "Demand" / "Supply"), label, optional x0.
+    """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
     boxes: wick boxes: low, high, x0 (oldest wick), color, label."""
     x = df.index
     fig = go.Figure()
@@ -35,13 +35,13 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], boxes: list[di
     pad_days = 60 if weekly else 12
     end = x[-1] + pd.Timedelta(days=pad_days)
     for z in zones:
-        demand = z["type"] in ("Support", "Demand")
-        col = GREEN if demand else RED
+        support = z["type"] == "Support"
+        col = GREEN if support else RED
         fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
                       fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
-    for hl in boxes:                       # wick boxes: unfilled, thin border (black = demand, below the last close; red = supply, above it)
+    for hl in boxes:                       # wick boxes: unfilled, thin border (black = support, below the last close; red = resistance, above it)
         fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=1.4))
         fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,

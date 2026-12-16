@@ -1,4 +1,4 @@
-# Demand / supply levels
+# Support / resistance levels
 
 Enter a ticker, see the daily (1Y) and weekly (2Y) support/resistance chart.
 `spy_qqq_levels.py` is the original script, unchanged apart from removing the AutoTasks report block and downloading dividend-adjusted bars (Adj Close / Close, as TradingView with ADJ on); `app.py` is the page. Tests: `pytest tests`.
@@ -12,8 +12,8 @@ For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) cand
 resistance zones from `spy_qqq_levels.py` (unchanged) and wick boxes from `zone_tools.py` on top. A wick runs from the base
 of the candle body to its tip; 2 to 6 swing wicks that overlap (lows with lows, highs with highs, newest first) make one
 unfilled box from the lowest to the highest point where they connect. Ignition candles (range 1.5 ATR or more on 1.5x
-average volume or more) count as wicks too and their boxes rank first. A box below the last close is demand (black), one
-above it supply (red). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and vertical lines follow the mouse
+average volume or more) count as wicks too and their boxes rank first. A box below the last close is support (black), one
+above it resistance (red). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and vertical lines follow the mouse
 with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
 
 `zone_tools.py` (wick boxes, the broken-zone rule, chart height) is shared with the AutoTasks repo (`markethealth/zone_tools.py`, used for the report email, Telegram post and stdist Candle tab): the two files are byte-identical, so change both together. Zones price went straight through twice are dropped, as in the reports (owner, 2026-12-15); charts of tickers with a big price range are taller. `requirements.txt` must list matplotlib (`spy_qqq_levels.py` imports it); `tests/test_requirements.py` checks every import is listed.
