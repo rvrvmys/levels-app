@@ -133,14 +133,23 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_at
     return out[:max_sd_zones]
 
 
-def classify(sd_zones: list[dict], close: float) -> list[dict]:
-    """Below the last close: demand (black). Above it: supply (red). A zone the close is inside goes by its middle."""
+def classify(sd_zones: list[dict], close: float, prev_close: float | None = None) -> list[dict]:
+    """Below the last close: demand (black). Above it: supply (red). A zone the close is inside goes by its middle.
+    prev_close (the close before): a zone the last close broke through (up through a supply zone's top, or down through
+    a demand zone's bottom) is "broken": drawn dashed in the colour it had, labelled, so the chart shows what an alert
+    called a supply zone breakout (owner, 2026-12-17: the zone had flipped to demand and looked missing)."""
     out = []
     for b in sd_zones:
         demand = (b["low"] + b["high"]) / 2 <= close
-        out.append(dict(b, side="Demand" if demand else "Supply", color=DEMAND_COLOR if demand else SUPPLY_COLOR,
-                        label=f"{'Demand' if demand else 'Supply'} {b['low']:.2f}–{b['high']:.2f} "
-                              f"({b['wicks']} wicks{', ignition' if b['ign'] else ''})"))
+        up = prev_close is not None and prev_close <= b["high"] < close          # supply zone broken today (now demand)
+        down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (now supply)
+        broken = up or down
+        color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
+        side = "Demand" if demand else "Supply"
+        note = " - supply zone broken today" if up else " - demand zone broken today" if down else ""
+        out.append(dict(b, side=side, color=color, broken=broken,
+                        label=f"{side} {b['low']:.2f}–{b['high']:.2f} "
+                              f"({b['wicks']} wicks{', ignition' if b['ign'] else ''}){note}"))
     return out
 
 

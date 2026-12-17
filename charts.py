@@ -43,7 +43,8 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
     for hl in sd_zones:                       # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
-                      fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=1.4))
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=2 if hl.get("broken") else 1.4,
+                                                       dash="dash" if hl.get("broken") else "solid"))   # dashed: broken today
         fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
     lo, hi = float(df["Low"].min()), float(df["High"].max())

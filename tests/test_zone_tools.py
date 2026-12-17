@@ -124,3 +124,10 @@ def test_pivots_are_the_scripts_own_also_with_tied_prices_and_gaps():
         if n == 150:
             df.iloc[40, df.columns.get_loc("High")] = np.nan
         assert [(df.index[i], p, k) for i, p, k in wb.pivots(df, w)] == [(d, float(p), k) for d, p, k in lv.find_pivots(df, w)]
+
+
+def test_a_zone_broken_today_is_dashed_demand_or_supply():
+    z = [{"low": 98.0, "high": 101.0, "wicks": 6, "ign": True}]
+    b = wb.classify(z, 103.0, 100.0)[0]                      # supply zone the close went above today: demand now, drawn dashed red
+    assert b["side"] == "Demand" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]
+    assert not wb.classify(z, 103.0, 102.0)[0]["broken"] and not wb.classify(z, 103.0)[0]["broken"]
