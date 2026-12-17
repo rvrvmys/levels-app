@@ -20,7 +20,7 @@ st.title("Support / resistance levels")
 st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone joins 2 to 6 swing wicks "
            "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume); "
            "it spans the lowest to the highest point where they connect. Black box = below the last close (support), "
-           "red box = above it (resistance). A dashed box is a zone the last close broke through today (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
+           "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")
 
 
@@ -34,7 +34,8 @@ def compute(raw, cfg: dict):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
-    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]))
+    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
+                           "this week" if cfg["interval"] == "1wk" else "today")
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
     return shown, zones, sd_zones, smas
 

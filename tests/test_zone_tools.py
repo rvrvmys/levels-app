@@ -130,4 +130,5 @@ def test_a_zone_broken_today_is_dashed_demand_or_supply():
     z = [{"low": 98.0, "high": 101.0, "wicks": 6, "ign": True}]
     b = wb.classify(z, 103.0, 100.0)[0]                      # supply zone the close went above today: demand now, drawn dashed red
     assert b["side"] == "Demand" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]
+    assert "broken this week" in wb.classify(z, 103.0, 100.0, "this week")[0]["label"]
     assert not wb.classify(z, 103.0, 102.0)[0]["broken"] and not wb.classify(z, 103.0)[0]["broken"]
