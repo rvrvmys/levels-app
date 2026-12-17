@@ -112,3 +112,15 @@ def test_broken_zones_are_retired_and_one_crossing_flips():
     finally:
         lv.RETIRE_CROSSINGS = 2
     assert wb.crossings(np.array([9, 11, 12, 9.5, 8]), 10, 11.5) == 2
+
+
+def test_pivots_are_the_scripts_own_also_with_tied_prices_and_gaps():
+    import spy_qqq_levels as lv
+    r = np.random.default_rng(11)
+    for n, w in ((30, 3), (150, 5), (400, 5), (12, 5)):
+        c = np.round(100 + np.cumsum(r.normal(0, 1, n)), 0)
+        df = pd.DataFrame({"Open": c, "High": c + np.round(abs(r.normal(0, 1, n))), "Low": c - np.round(abs(r.normal(0, 1, n))),
+                           "Close": c, "Volume": 1e6}, index=pd.bdate_range("2025-01-02", periods=n))
+        if n == 150:
+            df.iloc[40, df.columns.get_loc("High")] = np.nan
+        assert [(df.index[i], p, k) for i, p, k in wb.pivots(df, w)] == [(d, float(p), k) for d, p, k in lv.find_pivots(df, w)]

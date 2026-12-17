@@ -31,12 +31,6 @@ def atr_series(df: pd.DataFrame, length: int = 14) -> pd.Series:
     return tr.rolling(length).mean()
 
 
-try:                                          # one swing-point finder: the script's own
-    from .spy_qqq_levels import find_pivots   # AutoTasks: markethealth/spy_qqq_levels.py
-except ImportError:
-    from spy_qqq_levels import find_pivots    # the levels app
-
-
 def pivots(df: pd.DataFrame, window: int):
     """(bar position, price, "H" | "L") for every swing high / low: the bars whose high is the highest (low the lowest) of the
     `window` bars each side and itself, the same points as spy_qqq_levels.find_pivots (ties count), in the same order
@@ -84,7 +78,7 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_at
     """Boxes in the last display_bars bars of df (pivots use `window` bars each side). Each: kind "L" (made of low wicks)
     / "H" (high wicks), low, high, x0 (oldest wick's index label), x_last, wicks (2..max_wicks), ign (an ignition candle
     is in it), score (recency-weighted wicks, doubled with an ignition candle)."""
-    df = df[~df.index.duplicated(keep="last")]                 # pivots() maps dates to positions: labels must be unique
+    df = df[~df.index.duplicated(keep="last")]                 # the zones' x0 / x_last labels (and the tests) want unique dates
     n = len(df)
     atr = atr_series(df)
     a = float(atr.iloc[-1])
