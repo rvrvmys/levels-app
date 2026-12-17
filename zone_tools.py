@@ -38,17 +38,34 @@ except ImportError:
 
 
 def pivots(df: pd.DataFrame, window: int):
-    """(bar position, price, "H" | "L") for every swing high / low, from spy_qqq_levels.find_pivots (dates -> positions)."""
-    pos = {d: i for i, d in enumerate(df.index)}
-    return [(pos[d], float(p), k) for d, p, k in find_pivots(df, window)]
+    """(bar position, price, "H" | "L") for every swing high / low: the bars whose high is the highest (low the lowest) of the
+    `window` bars each side and itself, the same points as spy_qqq_levels.find_pivots (ties count), in the same order
+    (bar by bar, high before low), worked out with numpy windows (about four times quicker, owner 2026-12-17)."""
+    h, l = df["High"].to_numpy(float), df["Low"].to_numpy(float)
+    n, w = len(h), window
+    if n <= 2 * w:
+        return []
+    win = 2 * w + 1
+    view = np.lib.stride_tricks.sliding_window_view
+    hi = h[w:n - w] == view(h, win).max(axis=1)
+    lo = l[w:n - w] == view(l, win).min(axis=1)
+    out = []
+    for k in np.flatnonzero(hi | lo):
+        i = int(k) + w
+        if hi[k]:
+            out.append((i, float(h[i]), "H"))
+        if lo[k]:
+            out.append((i, float(l[i]), "L"))
+    return out
 
 
-def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.5, vol_bars: int = 20) -> set[int]:
+def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.5, vol_bars: int = 20,
+                  atr: pd.Series | None = None) -> set[int]:
     """Positions of candles whose range is at least range_atr x the ATR before them on at least vol_mult x the average
     volume of the vol_bars before (an empty set when the data has no volume)."""
     h, l = df["High"].to_numpy(float), df["Low"].to_numpy(float)
     v = df["Volume"].to_numpy(float) if "Volume" in df else np.zeros(len(df))
-    a = atr_series(df).to_numpy(float)
+    a = (atr_series(df) if atr is None else atr).to_numpy(float)
     if not np.nansum(v) > 0:                 # no volume data (an index): "high volume" cannot be checked, so no ignition candles
         return set()
     out = set()
@@ -69,13 +86,14 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_at
     is in it), score (recency-weighted wicks, doubled with an ignition candle)."""
     df = df[~df.index.duplicated(keep="last")]                 # pivots() maps dates to positions: labels must be unique
     n = len(df)
-    a = float(atr_series(df).iloc[-1])
+    atr = atr_series(df)
+    a = float(atr.iloc[-1])
     if not a > 0 or n < 20:
         return []
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
     tol = tol_atr * a
     start = n - display_bars
-    ign = {i for i in ignition_bars(df, ign_range_atr, ign_vol_mult) if i >= start}
+    ign = {i for i in ignition_bars(df, ign_range_atr, ign_vol_mult, atr=atr) if i >= start}
     swing = {(i, k) for i, _, k in pivots(df, window) if i >= start}
     out = []
     for kind in ("L", "H"):
