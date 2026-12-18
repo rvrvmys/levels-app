@@ -20,6 +20,16 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
     return [d.strftime("%Y-%m-%d") for d in days.difference(df.index.normalize())]
 
 
+LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
+
+
+def _crowded(sd_zones: list[dict], label_h: float) -> set[int]:
+    """Positions of the supply / demand zones whose label (above the box) would run into the next zone up: the gap to it is
+    less than one label's height. Those are drawn as a thick line instead of a box (owner, 2026-12-18)."""
+    order = sorted(range(len(sd_zones)), key=lambda k: sd_zones[k]["low"])
+    return {k for k, nxt in zip(order, order[1:]) if sd_zones[nxt]["low"] - sd_zones[k]["high"] < label_h}
+
+
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
@@ -42,19 +52,28 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                       fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
-    for hl in sd_zones:                       # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
-        fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
-                      fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=2 if hl.get("broken") else 1.4,
-                                                       dash="dash" if hl.get("broken") else "solid"))   # dashed: broken today
-        fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,
+    lo, hi = float(df["Low"].min()), float(df["High"].max())
+    span = (hi - lo) or max(hi, 1.0) * 0.1
+    label_h = LABEL_PX * span * 1.08 / max(height - 120, 100)    # one label's height in price (the y axis shows span + 8%)
+    crowded = _crowded(sd_zones, label_h)
+    for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
+        dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
+        if k in crowded:                      # too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
+            mid = (hl["low"] + hl["high"]) / 2
+            fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
+                          line=dict(color=hl["color"], width=4, dash=dash))
+            y, anchor = mid, "bottom"
+        else:
+            fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
+                          fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=2 if hl.get("broken") else 1.4, dash=dash))
+            y, anchor = hl["high"], "bottom"
+        fig.add_annotation(x=end, xref="x", xanchor="right", y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
     for tz in txt_zones or []:                # textbook zones: dotted, label under the box's bottom left
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=tz["color"], width=1.6, dash="dash" if tz.get("inside") else "dot"))   # dashed: price inside
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=tz["low"], yref="y", yanchor="top", showarrow=False,
                            text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
-    lo, hi = float(df["Low"].min()), float(df["High"].max())
-    span = (hi - lo) or max(hi, 1.0) * 0.1
     fig.update_layout(
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],

@@ -306,3 +306,11 @@ def test_points_label_swing_candles_and_boxes_never_overlap():
         zs = sorted(wb.point_zones(df, 3, 250, per_side=50, connect_atr=ca), key=lambda z: z["low"])
         assert zs and all(x["high"] <= y["low"] + 1e-9 for x, y in zip(zs, zs[1:])), zs
         assert all("swing_lows" in z for z in zs)
+
+
+def test_crowded_zones_become_lines():
+    """Owner, 2026-12-18: a zone too close to the next one up for its label is drawn as a thick line, label above it."""
+    import charts
+    zs = [dict(low=10.0, high=11.0), dict(low=11.5, high=12.0), dict(low=20.0, high=21.0)]
+    assert charts._crowded(zs, 1.0) == {0}
+    assert charts._crowded(zs, 0.2) == set()
