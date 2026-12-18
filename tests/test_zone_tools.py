@@ -314,3 +314,19 @@ def test_crowded_zones_become_lines():
     zs = [dict(low=10.0, high=11.0), dict(low=11.5, high=12.0), dict(low=20.0, high=21.0)]
     assert charts._crowded(zs, 1.0) == {0}
     assert charts._crowded(zs, 0.2) == set()
+
+
+def test_lines_join_within_a_tenth_atr_boxes_within_005_and_never_over_half_atr():
+    """Owner, 2026-12-18: lines (thin zones) within 0.1 ATR join into one box, boxes within 0.05 ATR too, at most 0.5 ATR."""
+    z = lambda lo, hi, kind="L", n=3: dict(kind=kind, low=lo, high=hi, x0=0, x_last=1, wicks=2, points=n, tips=2, bases=n - 2,
+                                           swing_lows=0, swing_highs=0, dense=False, ign=False, score=1.0)
+    out = wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28)], a=1.0)          # two lines 0.08 apart: one box
+    assert len(out) == 1 and out[0]["low"] == 10.0 and out[0]["high"] == 10.28 and out[0]["points"] == 6
+    assert len(wb.merge_zones([z(10.0, 10.1), z(10.25, 10.35)], a=1.0)) == 2   # 0.15 apart: apart
+    boxes = [z(10.0, 10.25), z(10.29, 10.45)]                                  # boxes 0.04 apart: one box
+    assert len(wb.merge_zones(boxes, a=1.0)) == 1
+    assert len(wb.merge_zones([z(10.0, 10.25), z(10.32, 10.45)], a=1.0)) == 2  # boxes 0.07 apart: apart
+    assert len(wb.merge_zones([z(10.0, 10.3), z(10.33, 10.6)], a=1.0)) == 2    # joined would be 0.6 ATR: no
+    assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28, kind="H")], a=1.0)) == 2   # supply and demand never join
+    assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28, kind="H")], a=1.0, ref=5.0)) == 1      # with ref: both above it
+    assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28)], a=1.0, ref=10.14)) == 2              # one each side of ref

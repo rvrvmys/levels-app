@@ -19,8 +19,8 @@ st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
 st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 3 or more candle "
            "tips and body edges from 2 candles or more line up within the connect box's ATR (above the price candle bottoms, below it "
-           "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. The box runs from "
-           "those points away from the price, no taller than the height cap. Price inside a zone keeps the colour it had (dashed). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
+           "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. Zones close together "
+           "join into one box (lines within 0.1 ATR, boxes within 0.05 ATR), no taller than the height cap. Price inside a zone keeps the colour it had (dashed). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
            "candles (the base) a big candle (1.5 ATR or more) left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (support), "
            "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")
@@ -51,11 +51,11 @@ c1, c2, c3, c4, c5, _ = st.columns([1.3, 1.3, 1.3, 1.3, 1.3, 1.5])   # which zon
 show_sr = c1.checkbox("Support / resistance", value=True)
 show_sd = c2.checkbox("Supply / demand", value=True)
 show_txt = c3.checkbox("Textbook zones", value=True)
-connect_atr = c4.number_input("S/D connect within (x ATR)", min_value=0.01, max_value=3.0, value=float(wb.SD_CONNECT_ATR), step=0.05,
-                              format="%.2f", help="Candle tips / bases this close to each other connect into a supply / demand zone.")
+connect_atr = c4.number_input("S/D connect within (x ATR)", min_value=0.001, max_value=3.0, value=float(wb.SD_CONNECT_ATR), step=0.01,
+                              format="%.3f", help="Candle tips / bases this close to each other connect into a supply / demand zone.")
 box_atr = c5.number_input("S/D box height cap (x ATR)", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05,
-                          format="%.2f", help="From the connected tips / bases a box reaches this far away from the price at most "
-                                              "(less where the candles' bodies end).")      # this session only (owner, 2026-12-18)
+                          format="%.2f", help="Lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
+                                              "into one box no taller than this.")      # this session only (owner, 2026-12-18)
 
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")

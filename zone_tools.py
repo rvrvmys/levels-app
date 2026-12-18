@@ -2,7 +2,7 @@
 
 Supply / demand zones: horizontal boxes where swing candles' wick tips and body bases line up (SD_METHOD "points", owner
 2026-12-18; see point_zones): SD_MIN_POINTS tips / bases from two candles or more within SD_CONNECT_ATR x ATR of each other
-(the side facing the price only), the box SD_BOX_ATR x ATR tall at most. The older wick boxes
+(the side facing the price only); lines and boxes close together join into one box SD_BOX_ATR x ATR tall at most. The older wick boxes
 (SD_METHOD "wicks", wick_zones) are described next.
 
 
@@ -48,13 +48,15 @@ TXT_LEG_BARS = _get("TXT_LEG_BARS", 5)                   # textbook pattern: the
 IGNITION_RANGE_ATR, IGNITION_VOL, WICK_TOL_ATR = _get("IGNITION_RANGE_ATR", 1.5), _get("IGNITION_VOL", 1.5), _get("WICK_TOL_ATR", 0.1)
 SD_METHOD = _get("SD_METHOD", "points")                  # "points" (owner, 2026-12-18): wick tips / body bases that line up;
                                                          # "wicks": the whole overlapping wicks (before 2026-12-18)
-SD_CONNECT_ATR = _get("SD_CONNECT_ATR", 0.25)            # points: tips / bases within this many ATR of each other connect
+SD_CONNECT_ATR = _get("SD_CONNECT_ATR", 0.01)            # points: tips / bases within this many ATR of each other connect
+SD_LINE_ATR = _get("SD_LINE_ATR", 0.1)                   # a zone this many ATR tall or less is a "line" (owner, 2026-12-18) ...
+SD_MERGE_LINE_ATR = _get("SD_MERGE_LINE_ATR", 0.1)       # ... a line this close to a zone of its side joins it in one box
+SD_MERGE_BOX_ATR = _get("SD_MERGE_BOX_ATR", 0.05)        # boxes this close to each other join too (never over SD_BOX_ATR tall)
 SD_DENSE_POINTS = _get("SD_DENSE_POINTS", 4)             # ... this many or more connected rank first
 SD_MIN_POINTS = _get("SD_MIN_POINTS", 3)                 # a zone needs this many tips / bases, any mix (from 2 candles or more)
 SD_POINT_WINDOW = _get("SD_POINT_WINDOW", 0)             # candles for the points: 0 = every candle (owner, 2026-12-18: META's
                                                          # 720.75 tips / bases were no swing points); n = swings of n bars each side
-SD_BOX_ATR = _get("SD_BOX_ATR", 0.5)                     # owner, 2026-12-18: from the connected tips / bases the box reaches this
-                                                         # many ATR away from the price at most (less where the candles' bodies end)
+SD_BOX_ATR = _get("SD_BOX_ATR", 0.5)                     # owner, 2026-12-18: a joined supply / demand box is at most this many ATR tall
 SD_FACING = _get("SD_FACING", True)                      # owner, 2026-12-18: above the price only candle BOTTOMS (low tip, body
                                                          # bottom) connect and count, below it only TOPS (high tip, body top)
 SD_PER_SIDE = _get("SD_PER_SIDE", 4)                     # points boxes shown: the ones price is in, and this many nearest above
@@ -138,9 +140,9 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, per_side: int 
     * Picked best first (dense, then recency-weighted points, + half per swing high / low candle (pivots of `window` bars),
       doubled with an ignition candle), each candle side in one
       zone. Shown: the zones the last close is in and the per_side nearest above and below it.
-    * Box (owner, 2026-12-18): from the connected point nearest the price away from it, box_atr (SD_BOX_ATR, 0.5) x ATR tall
-      at most, ending sooner at the nearest body end of the connected candles (supply: their lowest body top; demand:
-      their highest body bottom), never shorter than the connected points (at least MIN_BOX_ATR x ATR).
+    * Box: the connected points (at least MIN_BOX_ATR x ATR tall: a "line"). Then merge_zones (owner, 2026-12-18): lines
+      within SD_MERGE_LINE_ATR (0.1) x ATR of a zone and boxes within SD_MERGE_BOX_ATR (0.05) x ATR of each other join
+      into one box, never taller than box_atr (SD_BOX_ATR, 0.5) x ATR.
     * A lone ignition candle (LONE_IGNITION): its own tip and base, box_atr x ATR from the base at most.
     Each: kind "L" / "H", low, high, x0, x_last, wicks (candles), points, tips, bases, dense, ign, score."""
     per_side = SD_PER_SIDE if per_side is None else per_side
@@ -195,12 +197,6 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, per_side: int 
         used |= {(p[1], p[3]) for p in win}
         lo, hi = min(p[0] for p in win), max(p[0] for p in win)
         nh = sum(p[3] == "H" for p in win)
-        if lo > ref or (hi >= ref and nh * 2 <= len(win)):        # supply (candle bottoms): the box goes up
-            hi = max(hi, min([lo + box_atr * a, min(max(o[i], c[i]) for i in bars)]       # (and not into a zone above)
-                             + [z["low"] for z in out if z["low"] > hi]))
-        else:                                                         # demand (candle tops): the box goes down
-            lo = min(lo, max([hi - box_atr * a, max(min(o[i], c[i]) for i in bars)]
-                             + [z["high"] for z in out if z["high"] < lo]))
         if hi - lo < MIN_BOX_ATR * a:
             mid = (lo + hi) / 2
             lo, hi = mid - MIN_BOX_ATR / 2 * a, mid + MIN_BOX_ATR / 2 * a
@@ -227,12 +223,44 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, per_side: int 
             out.append({"kind": kind, "low": float(lo), "high": float(hi), "x0": df.index[i], "x_last": df.index[i], "wicks": 1,
                         "points": 2, "tips": 1, "bases": 1, "dense": False, "swing_lows": int((i, "L") in piv),
                         "swing_highs": int((i, "H") in piv), "ign": True, "score": weight(i) * IGNITION_SCORE})
+    out = merge_zones(out, a, box_atr, ref=ref)
     last = float(c[-1])
     above = sorted((z for z in out if z["low"] > last), key=lambda z: z["low"])[:per_side]
     below = sorted((z for z in out if z["high"] < last), key=lambda z: -z["high"])[:per_side]
     keep = [z for z in out if z["low"] <= last <= z["high"]] + above + below
     keep.sort(key=lambda z: z["score"], reverse=True)
     return keep
+
+
+def merge_zones(zones: list[dict], a: float, box_atr: float = SD_BOX_ATR, line_atr: float | None = None,
+                merge_line_atr: float | None = None, merge_box_atr: float | None = None, ref: float | None = None) -> list[dict]:
+    """Owner, 2026-12-18: neighbouring zones of one side (both above ref or both below it; without ref, by kind) join into one box over both: a line (line_atr x ATR tall or
+    less) within merge_line_atr x ATR of the next zone, any two boxes within merge_box_atr x ATR. A joined box is never
+    taller than box_atr x ATR. Counts add up; the first candle, ignition and score carry over."""
+    line_atr = SD_LINE_ATR if line_atr is None else line_atr
+    merge_line_atr = SD_MERGE_LINE_ATR if merge_line_atr is None else merge_line_atr
+    merge_box_atr = SD_MERGE_BOX_ATR if merge_box_atr is None else merge_box_atr
+    out = sorted(zones, key=lambda z: z["low"])
+    changed = True
+    while changed:
+        changed = False
+        for k in range(len(out) - 1):
+            x, y = out[k], out[k + 1]
+            gap = y["low"] - x["high"]
+            line = min(x["high"] - x["low"], y["high"] - y["low"]) <= line_atr * a + 1e-12
+            side = (x["kind"] != y["kind"]) if ref is None else ((x["high"] + x["low"]) / 2 > ref) != ((y["high"] + y["low"]) / 2 > ref)
+            if (side or gap > (merge_line_atr if line else merge_box_atr) * a
+                    or max(x["high"], y["high"]) - min(x["low"], y["low"]) > box_atr * a + 1e-12):
+                continue
+            z = dict(x if x["score"] >= y["score"] else y, low=min(x["low"], y["low"]), high=max(x["high"], y["high"]),
+                     x0=min(x["x0"], y["x0"]), x_last=max(x["x_last"], y["x_last"]), ign=x["ign"] or y["ign"],
+                     dense=x["dense"] or y["dense"], score=x["score"] + y["score"])
+            for f in ("wicks", "points", "tips", "bases", "swing_lows", "swing_highs"):
+                z[f] = x.get(f, 0) + y.get(f, 0)
+            out[k:k + 2] = [z]
+            changed = True
+            break
+    return out
 
 
 def wick_zones(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = WICK_TOL_ATR, max_wicks: int = MAX_WICKS,
