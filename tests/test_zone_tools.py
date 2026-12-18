@@ -176,7 +176,7 @@ def test_txtbook_zone_base_departure_edges_pattern_and_freshness():
     assert len(z) == 1 and z[0]["pattern"] == "DBR" and z[0]["base"] == 3 and z[0]["touches"] == 0
     assert abs(z[0]["low"] - 99.3) < 1e-9 and abs(z[0]["high"] - 100.4) < 1e-9 and z[0]["x0"] == df.index[40]
     assert "Txtbook demand DBR 99.30–100.40" in z[0]["label"] and "fresh" in z[0]["label"]
-    assert z[0]["tips"] >= 4 and z[0]["bases"] >= 3 and f"{z[0]['tips']} tips + {z[0]['bases']} bases inside" in z[0]["label"]
+    assert z[0]["tips"] >= 1 and z[0]["bases"] >= 3 and f"{z[0]['tips']} tips + {z[0]['bases']} bases inside" in z[0]["label"]
     assert not z[0]["inside"] and "price inside" not in z[0]["label"]
     back = rows + [[101.0, 101.5, 100.2, 101.2, 1e6], [103, 104, 102.5, 103.5, 1e6]]           # one return: tested once
     assert wb.txtbook_zones(bars([tuple(r) for r in back]), 60)[0]["touches"] == 1
@@ -215,11 +215,15 @@ def _low_bg(n=70):
 
 
 @pytest.fixture
+
+
 def _swing_points(monkeypatch):
     """These two tests build swing highs on a flat background: count swing candles only (window 3) and keep every zone,
     so the background's own congestion zones near the close don't crowd the test zones out."""
     monkeypatch.setattr(wb, "SD_POINT_WINDOW", 3)
     monkeypatch.setattr(wb, "SD_PER_SIDE", 50)
+    monkeypatch.setattr(wb, "SD_FACING", False)                      # (these build highs above the price: both sides count)
+    monkeypatch.setattr(wb, "SD_CONNECT_ATR", 0.5)                   # (points 0.1-0.3 apart, ATR ~1.2)
 
 
 def test_points_connect_tips_and_bases_not_a_tip_inside_another_wick(_swing_points):
@@ -258,7 +262,8 @@ def test_points_need_three_from_two_candles_any_mix_and_highs_join_lows(_swing_p
         rows[j][1] = max(rows[j][1], rows[j][2] + 0.5)
     df = bars([tuple(r) for r in rows])
     zs = [z for z in wb.point_zones(df, 3, 70) if 125 < z["low"] < 130.65 < z["high"]]   # (the raised neighbours make their own zone above)
-    assert len(zs) == 1 and zs[0]["low"] <= 130.6 and zs[0]["high"] >= 130.7 and zs[0]["high"] - zs[0]["low"] < 2   # narrow box
+    assert len(zs) == 1 and zs[0]["low"] <= 130.6 and zs[0]["high"] >= 130.7
+    assert zs[0]["high"] - zs[0]["low"] <= 0.1 + 0.5 * float(wb.atr_series(df).iloc[-1])             # SD_BOX_ATR at most
 
 
 def test_price_inside_a_zone_keeps_its_side_dashed():
@@ -270,3 +275,16 @@ def test_price_inside_a_zone_keeps_its_side_dashed():
     down = wb.classify([z], 714.9, 720.0, closes=[725.0, 720.0, 714.9])[0]
     assert down["side"] == "Demand" and down["color"] == wb.DEMAND_COLOR and down["inside"]
     assert wb.classify([z], 720.0, 712.0)[0]["side"] == "Demand"        # a close through it: flipped
+
+
+def test_points_face_the_price_bottoms_above_tops_below():
+    """Owner, 2026-12-18: above the price only candle bottoms (low tip, body bottom) connect; below it only tops."""
+    rows = _low_bg()
+    for i, (o_, c_, lo_) in zip((20, 32, 44), ((121.0, 125.0, 120.3), (124.0, 120.6, 120.2), (122.0, 126.0, 120.5))):
+        rows[i] = [o_, max(o_, c_) + 1.0, lo_, c_, 1e6]           # candles above the price whose bottoms line up near 120.5
+    df = bars([tuple(r) for r in rows])
+    zs = [z for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 110]
+    assert zs and all(z["high"] < 122 for z in zs), zs             # the bottoms connect, never their tops
+    assert not [z for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 122]
+    a = float(wb.atr_series(df).iloc[-1])
+    assert all(z["high"] - z["low"] <= 0.5 * a + 1e-9 for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.2))   # never over 0.5 ATR

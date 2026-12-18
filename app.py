@@ -17,10 +17,10 @@ for _m in (wb, charts):
 
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
-st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 2 or more swing "
-           "candles' wick tips and body bases (the body's edge) line up within 1% (3 or more within half an ATR rank first), "
-           "ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. The box spans only the "
-           "points that line up. Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
+st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 3 or more candle "
+           "tips and body edges from 2 candles or more line up within the connect box's ATR (above the price candle bottoms, below it "
+           "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. The box runs from "
+           "those points away from the price, no taller than the height cap. Price inside a zone keeps the colour it had (dashed). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
            "candles (the base) a big candle (1.5 ATR or more) left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (support), "
            "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")
@@ -32,11 +32,11 @@ def load(ticker: str) -> dict:
     return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"]) for tf, cfg in lv.TIMEFRAMES.items()}
 
 
-def compute(raw, cfg: dict):
+def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
-    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
+    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
                            "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
     txt = wb.txtbook_zones(raw, len(shown))                        # the books' base + departure zones (owner, 2026-12-18)
@@ -47,10 +47,15 @@ with st.form("f"):
     box, _ = st.columns([1, 6])                        # a small ticker field, not the whole page width (owner, 2026-12-18)
     ticker = box.text_input("Ticker", value="SPY", max_chars=10).strip().upper()
     st.form_submit_button("Show charts")
-c1, c2, c3, _ = st.columns([1.3, 1.3, 1.3, 4])            # which zone methods to draw, all on by default (owner, 2026-12-18)
+c1, c2, c3, c4, c5, _ = st.columns([1.3, 1.3, 1.3, 1.3, 1.3, 1.5])   # which zone methods to draw, all on by default (owner, 2026-12-18)
 show_sr = c1.checkbox("Support / resistance", value=True)
 show_sd = c2.checkbox("Supply / demand", value=True)
 show_txt = c3.checkbox("Textbook zones", value=True)
+connect_atr = c4.number_input("S/D connect within (x ATR)", min_value=0.01, max_value=3.0, value=float(wb.SD_CONNECT_ATR), step=0.05,
+                              format="%.2f", help="Candle tips / bases this close to each other connect into a supply / demand zone.")
+box_atr = c5.number_input("S/D box height cap (x ATR)", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05,
+                          format="%.2f", help="From the connected tips / bases a box reaches this far away from the price at most "
+                                              "(less where the candles' bodies end).")      # this session only (owner, 2026-12-18)
 
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")
@@ -65,7 +70,7 @@ except Exception as exc:
 for tf, cfg in lv.TIMEFRAMES.items():
     st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
     try:
-        shown, zones, sd_zones, smas, txt = compute(data[tf], cfg)
+        shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr)
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
