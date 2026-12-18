@@ -35,7 +35,7 @@ def test_two_to_six_overlapping_low_wicks_make_one_demand_zone():
     df = bars([tuple(r) for r in rows])
     sd_zones = [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
     assert len(sd_zones) == 1 and sd_zones[0]["wicks"] == 4 and sd_zones[0]["x0"] == df.index[12]
-    assert abs(sd_zones[0]["low"] - 90.5) < 1e-9 and abs(sd_zones[0]["high"] - 94.5) < 1e-9     # lowest .. highest connection point
+    assert abs(sd_zones[0]["low"] - 90.0) < 1e-9 and abs(sd_zones[0]["high"] - 95.0) < 1e-9     # lowest wick tip .. highest body bottom
     c = wb.classify(sd_zones, 100.0)[0]
     assert c["side"] == "Demand" and c["color"] == "#000000"
     assert wb.classify(sd_zones, 80.0)[0]["side"] == "Supply" and wb.classify(sd_zones, 80.0)[0]["color"] == "#D32F2F"
@@ -132,3 +132,55 @@ def test_a_zone_broken_today_is_dashed_demand_or_supply():
     assert b["side"] == "Demand" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]
     assert "broken this week" in wb.classify(z, 103.0, 100.0, "this week")[0]["label"]
     assert not wb.classify(z, 103.0, 102.0)[0]["broken"] and not wb.classify(z, 103.0)[0]["broken"]
+
+
+def test_a_lone_ignition_candle_is_a_zone_on_the_side_it_left_from():
+    """Owner, 2026-12-18: a single wick is a base when it is an ignition candle: an up candle's lower wick is demand."""
+    rows = flat()
+    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]
+    df = bars([tuple(r) for r in rows])
+    z = [b for b in wb.supply_demand_zones(df, 3, 70) if b["ign"] and b["wicks"] == 1]   # (its upper wick may join a swing high)
+    assert len(z) == 1 and z[0]["kind"] == "L" and (z[0]["low"], z[0]["high"]) == (92.0, 100.5)
+    assert "(1 wick, ignition)" in wb.classify(z, 107.0)[0]["label"]
+
+
+def test_txtbook_zone_base_departure_edges_pattern_and_freshness():
+    """Owner, 2026-12-18: base (small bodies) then a big departure candle. Demand edges: lowest low of base + departure
+    up to the highest body top of the base. A touch counts once each return; a close below the zone removes it."""
+    rows = []
+    for i in range(40):                                            # a drop into the base
+        p = 120 - i * 0.5
+        rows.append([p + 0.5, p + 0.6, p - 0.6, p - 0.5, 1e6])
+    for p in (100.0, 100.3, 99.8):                                 # base: small bodies, ranges 1.0
+        rows.append([p, p + 0.5, p - 0.5, p + 0.1, 1e6])
+    rows.append([100.0, 106.2, 99.6, 106.0, 3e6])                  # departure up: range 6.6 (ATR ~1.2), body 6.0
+    for i in range(16):                                            # stays above
+        p = 107 + i * 0.3
+        rows.append([p, p + 0.5, p - 0.5, p + 0.2, 1e6])
+    df = bars([tuple(r) for r in rows])
+    z = [t for t in wb.txtbook_zones(df, 60) if t["kind"] == "demand"]
+    assert len(z) == 1 and z[0]["pattern"] == "DBR" and z[0]["base"] == 3 and z[0]["touches"] == 0
+    assert abs(z[0]["low"] - 99.3) < 1e-9 and abs(z[0]["high"] - 100.4) < 1e-9 and z[0]["x0"] == df.index[40]
+    assert "Txtbook demand DBR 99.30–100.40" in z[0]["label"] and "fresh" in z[0]["label"]
+    back = rows + [[101.0, 101.5, 100.2, 101.2, 1e6], [103, 104, 102.5, 103.5, 1e6]]           # one return: tested once
+    assert wb.txtbook_zones(bars([tuple(r) for r in back]), 60)[0]["touches"] == 1
+    twice = back + [[101.0, 101.5, 100.2, 101.2, 1e6], [103, 104, 102.5, 103.5, 1e6]]         # two: used up
+    assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in twice]), 60) if t["kind"] == "demand"]
+    broke = rows + [[100.0, 100.2, 98.0, 98.5, 1e6]]                                          # closed below: gone
+    assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in broke]), 60) if t["kind"] == "demand"]
+
+
+def test_min_wicks_and_lone_ignition_are_settings(monkeypatch):
+    """Owner, 2026-12-18: 1 wick or 2+ to connect is a setting, and so is a lone ignition candle."""
+    rows = flat()
+    put_low(rows, 20, 90.0, 94.0)                                  # one swing low on its own
+    df = bars([tuple(r) for r in rows])
+    assert not [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
+    monkeypatch.setattr(wb, "MIN_WICKS", 1)
+    z = [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
+    assert len(z) == 1 and z[0]["wicks"] == 1 and (z[0]["low"], z[0]["high"]) == (90.0, 94.0)
+    rows = flat()
+    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]
+    monkeypatch.setattr(wb, "MIN_WICKS", 2)
+    monkeypatch.setattr(wb, "LONE_IGNITION", False)
+    assert not [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 70) if b["wicks"] == 1]

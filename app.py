@@ -18,8 +18,9 @@ for _m in (wb, charts):
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
 st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone joins 2 to 6 swing wicks "
-           "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume); "
-           "it spans the lowest to the highest point where they connect. Black box = below the last close (support), "
+           "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume; one on its own is a zone too); "
+           "it spans the furthest wick tip to the furthest body edge. Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
+           "candles (the base) a big candle (1.5 ATR or more) left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (support), "
            "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")
 
@@ -37,7 +38,8 @@ def compute(raw, cfg: dict):
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
                            "this week" if cfg["interval"] == "1wk" else "today")
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
-    return shown, zones, sd_zones, smas
+    txt = wb.txtbook_zones(raw, len(shown))                        # the books' base + departure zones (owner, 2026-12-18)
+    return shown, zones, sd_zones, smas, txt
 
 
 with st.form("f"):
@@ -58,13 +60,13 @@ except Exception as exc:
 for tf, cfg in lv.TIMEFRAMES.items():
     st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
     try:
-        shown, zones, sd_zones, smas = compute(data[tf], cfg)
+        shown, zones, sd_zones, smas, txt = compute(data[tf], cfg)
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
     height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and supply / demand zones", zones, sd_zones, smas,
-                             tf == "Weekly", height)
+                             tf == "Weekly", height, txt_zones=txt)
     if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
         st.iframe(page, height=height + 10)
     else:
@@ -72,3 +74,4 @@ for tf, cfg in lv.TIMEFRAMES.items():
     with st.expander(f"{tf}: zones and supply / demand zones"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
         st.write("**Supply / demand zones**", [b["label"] for b in sd_zones])
+        st.write("**Textbook zones**", [t["label"] for t in txt])

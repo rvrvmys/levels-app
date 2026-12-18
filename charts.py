@@ -3,7 +3,7 @@
 * candles drawn from the bars, y axis fitted to the candles (not the zones), re-fitted to the visible candles when you
   zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click to reset
 * a horizontal and a vertical line follow the mouse with the price (and % from the last close) and the date under it
-* zones as bands from where they start to the right edge; small unfilled supply / demand zones where wicks overlap (black / red); SMAs
+* zones as bands from where they start to the right edge; small unfilled supply / demand zones where wicks overlap (black / red); dotted textbook zones (blue / orange); SMAs
 """
 import json
 
@@ -21,9 +21,10 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
-                 weekly: bool, height: int = 820) -> go.Figure:
+                 weekly: bool, height: int = 820, txt_zones: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
-    sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label."""
+    sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label.
+    txt_zones: textbook zones (zone_tools.txtbook_zones): dotted blue (demand) / orange (supply) boxes."""
     x = df.index
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
@@ -47,6 +48,11 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                                        dash="dash" if hl.get("broken") else "solid"))   # dashed: broken today
         fig.add_annotation(x=end, xref="x", xanchor="right", y=hl["high"], yref="y", yanchor="bottom", showarrow=False,
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
+    for tz in txt_zones or []:                # textbook zones: dotted, label under the box's bottom left
+        fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=tz["color"], width=1.6, dash="dot"))
+        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=tz["low"], yref="y", yanchor="top", showarrow=False,
+                           text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     fig.update_layout(
@@ -115,8 +121,8 @@ _JS = r"""
 
 
 def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
-               weekly: bool, height: int = 820, inline_js: bool = False) -> str:
-    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height)
+               weekly: bool, height: int = 820, inline_js: bool = False, txt_zones: list[dict] | None = None) -> str:
+    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
                        config=dict(scrollZoom=True, displaylogo=False, doubleClick="reset",

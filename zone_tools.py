@@ -4,10 +4,15 @@ Supply / demand zones: horizontal boxes where swing wicks connect.
 
 A wick runs from the candle's base (the edge of its body) to its tip: for a swing low from the tip up to the bottom of the
 body, for a swing high from the top of the body up to the tip. Two or more wicks (up to MAX_WICKS) that overlap (within a
-small tolerance) are connected into one box. The box runs from the lowest to the highest point where wicks connect (the
-stretch covered by two or more of them). Lows connect with lows, highs with highs. Newest wicks are taken first.
+small tolerance) are connected into one box. Lows connect with lows, highs with highs. Newest wicks are taken first.
+Box edges, wick tip to body edge (owner, 2026-12-18, from the supply / demand books): a demand box runs from its lowest wick
+tip (distal, where a stop goes) up to its highest body bottom (proximal); a supply box from its lowest body top up to its
+highest wick tip.
 Ignition candles (a range of ign_range_atr x ATR or more on ign_vol_mult x average volume or more; none when the data has no volume) count as wicks
-even when they are not swing points, and zones holding one rank first.
+even when they are not swing points, and zones holding one rank first. An ignition candle on its own is a zone too (owner,
+2026-12-18: a single wick is a base): an up candle's lower wick a demand box, a down candle's upper wick a supply box.
+
+Textbook zones (txtbook_zones, owner 2026-12-18): the books' base + departure zones, drawn beside the wick boxes; see there.
 A zone below the last close is demand (black), one above it supply (red): see classify().
 
 Broken zones (owner, 2026-11-22 / 12-15): a support / resistance zone price went straight through RETIRE_CROSSINGS times since
@@ -20,7 +25,23 @@ Change both together.
 import numpy as np
 import pandas as pd
 
-MAX_WICKS = 6
+try:                                         # AutoTasks: the thresholds in common/settings.py (owner, 2026-12-18); the levels app
+    import importlib                         # has no such file and keeps the same numbers below
+    _S = importlib.import_module("common.settings")
+except ImportError:
+    _S = None
+_get = lambda name, default: getattr(_S, name, default)
+
+MAX_WICKS = _get("MAX_WICKS", 6)
+MIN_WICKS = _get("MIN_WICKS", 2)             # swing wicks a box needs (1: any swing wick is a zone on its own)
+LONE_IGNITION = _get("LONE_IGNITION", True)  # an ignition candle alone is a zone (owner, 2026-12-18)
+IGNITION_VOL_BARS = _get("IGNITION_VOL_BARS", 20)        # sessions in the ignition candle's average volume
+IGNITION_SCORE = _get("IGNITION_SCORE", 2.0)             # a box with an ignition candle: score x this (ranks first)
+MIN_BOX_ATR = _get("MIN_BOX_ATR", 0.1)                   # a thinner box is widened to this many ATR around its middle
+MAX_SD_ZONES = _get("MAX_SD_ZONES", 20)                  # boxes kept, highest score first
+SD_HALF_LIFE = _get("SD_HALF_LIFE", 0.5)                 # a wick this share of the chart old counts half
+TXT_LEG_BARS = _get("TXT_LEG_BARS", 5)                   # textbook pattern: the leg into the base (rally / drop) over this many bars
+IGNITION_RANGE_ATR, IGNITION_VOL, WICK_TOL_ATR = _get("IGNITION_RANGE_ATR", 1.5), _get("IGNITION_VOL", 1.5), _get("WICK_TOL_ATR", 0.1)
 DEMAND_COLOR, SUPPLY_COLOR = "#000000", "#D32F2F"
 
 
@@ -53,7 +74,7 @@ def pivots(df: pd.DataFrame, window: int):
     return out
 
 
-def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.5, vol_bars: int = 20,
+def ignition_bars(df: pd.DataFrame, range_atr: float = IGNITION_RANGE_ATR, vol_mult: float = IGNITION_VOL, vol_bars: int = IGNITION_VOL_BARS,
                   atr: pd.Series | None = None) -> set[int]:
     """Positions of candles whose range is at least range_atr x the ATR before them on at least vol_mult x the average
     volume of the vol_bars before (an empty set when the data has no volume)."""
@@ -73,11 +94,12 @@ def ignition_bars(df: pd.DataFrame, range_atr: float = 1.5, vol_mult: float = 1.
     return out
 
 
-def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = 0.1, max_wicks: int = MAX_WICKS,
-                        max_sd_zones: int = 20, half_life: float = 0.5, ign_range_atr: float = 1.5, ign_vol_mult: float = 1.5) -> list[dict]:
+def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = WICK_TOL_ATR, max_wicks: int = MAX_WICKS,
+                        max_sd_zones: int = MAX_SD_ZONES, half_life: float = SD_HALF_LIFE, ign_range_atr: float = IGNITION_RANGE_ATR,
+                        ign_vol_mult: float = IGNITION_VOL) -> list[dict]:
     """Boxes in the last display_bars bars of df (pivots use `window` bars each side). Each: kind "L" (made of low wicks)
-    / "H" (high wicks), low, high, x0 (oldest wick's index label), x_last, wicks (2..max_wicks), ign (an ignition candle
-    is in it), score (recency-weighted wicks, doubled with an ignition candle)."""
+    / "H" (high wicks), low, high, x0 (oldest wick's index label), x_last, wicks (2..max_wicks; 1 for a lone ignition
+    candle), ign (an ignition candle is in it), score (recency-weighted wicks, doubled with an ignition candle)."""
     df = df[~df.index.duplicated(keep="last")]                 # the zones' x0 / x_last labels (and the tests) want unique dates
     n = len(df)
     atr = atr_series(df)
@@ -98,37 +120,29 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_at
         for seed in pts:
             if seed in used:
                 continue
-            members, edges = [seed], []
+            members = [seed]
             grown = True
             while grown and len(members) < max_wicks:
                 grown = False
                 for j in pts:
                     if j in used or j in members:
                         continue
-                    hit = [m for m in members if touches(m, j)]
-                    if hit:
+                    if any(touches(m, j) for m in members):
                         members.append(j)
-                        edges += [(m, j) for m in hit]
                         grown = True
                         break
-            if len(members) < 2:
-                continue
+            lone_ign = LONE_IGNITION and len(members) == 1 and seed in ign and (c[seed] > o[seed]) == (kind == "L")
+            if len(members) < MIN_WICKS and not lone_ign:                                # a lone ignition candle:
+                continue                                                                 # its wick on the side it left from
             used.update(members)
-            los, his = [], []
-            for i, j in edges:                                                           # where two wicks connect
-                lo, hi = max(span[i][0], span[j][0]), min(span[i][1], span[j][1])
-                if hi < lo:                                                              # only within the tolerance: a point
-                    lo = hi = (lo + hi) / 2
-                los.append(lo)
-                his.append(hi)
-            lo, hi = min(los), max(his)
-            if hi - lo < 0.1 * a:
+            lo, hi = min(span[m][0] for m in members), max(span[m][1] for m in members)   # wick tip to body edge
+            if hi - lo < MIN_BOX_ATR * a:
                 mid = (lo + hi) / 2
-                lo, hi = mid - 0.05 * a, mid + 0.05 * a
+                lo, hi = mid - MIN_BOX_ATR / 2 * a, mid + MIN_BOX_ATR / 2 * a
             has_ign = any(m in ign for m in members)
             out.append({"kind": kind, "low": float(lo), "high": float(hi), "x0": df.index[min(members)],
                         "x_last": df.index[max(members)], "wicks": len(members), "ign": has_ign,
-                        "score": float(sum(0.5 ** ((n - 1 - j) / (half_life * display_bars)) for j in members)) * (2.0 if has_ign else 1.0)})
+                        "score": float(sum(0.5 ** ((n - 1 - j) / (half_life * display_bars)) for j in members)) * (IGNITION_SCORE if has_ign else 1.0)})
     out.sort(key=lambda z: z["score"], reverse=True)
     return out[:max_sd_zones]
 
@@ -150,14 +164,97 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
         note = f" - supply zone broken {unit}" if up else f" - demand zone broken {unit}" if down else ""
         out.append(dict(b, side=side, color=color, broken=broken,
                         label=f"{side} {b['low']:.2f}–{b['high']:.2f} "
-                              f"({b['wicks']} wicks{', ignition' if b['ign'] else ''}){note}"))
+                              f"({b['wicks']} wick{'s' if b['wicks'] != 1 else ''}{', ignition' if b['ign'] else ''}){note}"))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Textbook supply / demand zones (base + departure)
+# --------------------------------------------------------------------------
+TXT_DEMAND_COLOR, TXT_SUPPLY_COLOR = "#1565C0", "#EF6C00"   # blue / orange, dotted: apart from the wick boxes (black / red)
+
+
+def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get("TXT_DEPART_ATR", 1.5),
+                  depart_body: float = _get("TXT_DEPART_BODY", 0.5), base_body: float = _get("TXT_BASE_BODY", 0.5),
+                  max_base: int = _get("TXT_MAX_BASE", 6), min_base: int = _get("TXT_MIN_BASE", 1), max_touches: int = _get("TXT_MAX_TOUCHES", 1),
+                  per_side: int = _get("TXT_PER_SIDE", 3)) -> list[dict]:
+    """The books' supply / demand zones (owner, 2026-12-18; Seiden / Online Trading Academy, Wyckoff): where price LEFT fast.
+    * Departure: a candle with a range of depart_atr x the ATR before it or more and a body of depart_body of its range or more.
+      Up = demand, down = supply.
+    * Base: the min_base (1) to max_base candles right before it whose bodies are under base_body of their range (no base, no zone).
+    * Edges: demand from the lowest low of the base and the departure candle (distal) up to the highest body top of the
+      base (proximal); supply from the lowest body bottom of the base (proximal) up to the highest high (distal). The
+      departure must close beyond the proximal edge.
+    * Pattern: the leg into the base (the close before the base vs 5 bars earlier): rally or drop, then base, then the
+      departure: DBR / RBR (demand), RBD / DBD (supply).
+    * Freshness: a touch is each time price comes back into the zone after leaving it; a zone touched more than
+      max_touches times is used up, and one a close went through (beyond its distal edge) is gone. Both are dropped.
+    * Shown: the per_side nearest left on each side (demand below the last close, supply above).
+    Each: kind "demand" / "supply", low, high, x0 (first base candle), pattern, base (candles), touches, strength
+    (departure range / ATR), color, label."""
+    df = df[~df.index.duplicated(keep="last")]
+    n = len(df)
+    if n < 20:
+        return []
+    atr = atr_series(df).to_numpy(float)
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    rng = h - l
+    body = np.abs(c - o)
+    small = (rng > 0) & (body < base_body * np.where(rng > 0, rng, 1))
+    found = []
+    for i in range(max(15, n - display_bars), n):
+        a = atr[i - 1]
+        if not a > 0 or rng[i] < depart_atr * a or body[i] < depart_body * rng[i] or not small[i - 1]:
+            continue
+        b0 = i - 1
+        while b0 - 1 >= 0 and i - b0 < max_base and small[b0 - 1]:
+            b0 -= 1
+        if i - b0 < min_base:
+            continue
+        base = slice(b0, i)
+        up = c[i] > o[i]
+        if up:
+            lo, hi = float(min(l[base].min(), l[i])), float(np.maximum(o[base], c[base]).max())
+            if c[i] <= hi:
+                continue
+        else:
+            lo, hi = float(np.minimum(o[base], c[base]).min()), float(max(h[base].max(), h[i]))
+            if c[i] >= lo:
+                continue
+        if hi - lo <= 0:
+            continue
+        before = c[b0 - 1] - c[max(0, b0 - 1 - TXT_LEG_BARS)] if b0 >= 1 else 0.0
+        pattern = ("R" if before > 0 else "D") + "B" + ("R" if up else "D")
+        touches, inside, gone = 0, True, False      # the departure bar leaves the zone
+        for j in range(i + 1, n):
+            if (up and c[j] < lo) or (not up and c[j] > hi):
+                gone = True
+                break
+            now = l[j] <= hi if up else h[j] >= lo
+            if now and not inside:
+                touches += 1
+            inside = now
+        if gone or touches > max_touches:
+            continue
+        found.append({"kind": "demand" if up else "supply", "low": lo, "high": hi, "x0": df.index[b0], "pattern": pattern,
+                      "base": i - b0, "touches": touches, "strength": float(rng[i] / a)})
+    last = float(c[-1])
+    out = []
+    for kind in ("demand", "supply"):
+        side = [z for z in found if z["kind"] == kind]
+        side.sort(key=lambda z: abs((z["low"] + z["high"]) / 2 - last))
+        for z in side[:per_side]:
+            fresh = "fresh" if z["touches"] == 0 else "tested once" if z["touches"] == 1 else f"tested {z['touches']}x"
+            out.append(dict(z, color=TXT_DEMAND_COLOR if kind == "demand" else TXT_SUPPLY_COLOR,
+                            label=f"Txtbook {kind} {z['pattern']} {z['low']:.2f}–{z['high']:.2f} ({z['base']}-candle base, "
+                                  f"{z['strength']:.1f} ATR move, {fresh})"))
     return out
 
 
 # --------------------------------------------------------------------------
 # Broken support / resistance zones
 # --------------------------------------------------------------------------
-RETIRE_CROSSINGS = 2
+RETIRE_CROSSINGS = _get("RETIRE_CROSSINGS", 2)
 
 
 def crossings(closes: np.ndarray, low: float, high: float) -> int:
