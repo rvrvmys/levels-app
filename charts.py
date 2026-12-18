@@ -50,14 +50,14 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     fig.update_layout(
-        title=dict(text=title, x=0.01, font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=50, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y"),
         yaxis=dict(range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
-        showlegend=True, legend=dict(orientation="h", x=0, y=1.03), plot_bgcolor="white",
+        showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12),
     )
     return fig

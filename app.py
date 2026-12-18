@@ -41,7 +41,8 @@ def compute(raw, cfg: dict):
 
 
 with st.form("f"):
-    ticker = st.text_input("Ticker", value="SPY", max_chars=10).strip().upper()
+    box, _ = st.columns([1, 6])                        # a small ticker field, not the whole page width (owner, 2026-12-18)
+    ticker = box.text_input("Ticker", value="SPY", max_chars=10).strip().upper()
     st.form_submit_button("Show charts")
 
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
