@@ -51,9 +51,11 @@ SD_METHOD = _get("SD_METHOD", "points")                  # "points" (owner, 2026
 SD_CONNECT_PCT = _get("SD_CONNECT_PCT", 1.0)             # points: tips / bases within this % of each other connect
 SD_DENSE_ATR = _get("SD_DENSE_ATR", 0.5)                 # ... SD_DENSE_POINTS or more within this many ATR rank first
 SD_DENSE_POINTS = _get("SD_DENSE_POINTS", 3)
-SD_MIN_POINTS = _get("SD_MIN_POINTS", 2)                 # a zone needs this many tips / bases (from 2 candles or more)
-SD_POINT_WINDOW = _get("SD_POINT_WINDOW", 3)             # swing candles for the points: this many bars each side (at most the
-                                                         # chart's pivot window)
+SD_MIN_POINTS = _get("SD_MIN_POINTS", 3)                 # a zone needs this many tips / bases, any mix (from 2 candles or more)
+SD_POINT_WINDOW = _get("SD_POINT_WINDOW", 0)             # candles for the points: 0 = every candle (owner, 2026-12-18: META's
+                                                         # 720.75 tips / bases were no swing points); n = swings of n bars each side
+SD_PER_SIDE = _get("SD_PER_SIDE", 4)                     # points boxes shown: the ones price is in, and this many nearest above
+                                                         # and below the last close (owner, 2026-12-18, META: the zones near price)
 DEMAND_COLOR, SUPPLY_COLOR = "#000000", "#D32F2F"
 
 
@@ -111,25 +113,28 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, tol_at
                         ign_vol_mult: float = IGNITION_VOL, method: str | None = None) -> list[dict]:
     """The supply / demand boxes by SD_METHOD (method overrides it): "points" (point_zones) or "wicks" (wick_zones)."""
     if (method or SD_METHOD) == "points":
-        return point_zones(df, window, display_bars, max_sd_zones=max_sd_zones, half_life=half_life,
+        return point_zones(df, window, display_bars, half_life=half_life,
                            ign_range_atr=ign_range_atr, ign_vol_mult=ign_vol_mult)
     return wick_zones(df, window, display_bars, tol_atr, max_wicks, max_sd_zones, half_life, ign_range_atr, ign_vol_mult)
 
 
-def point_zones(df: pd.DataFrame, window: int, display_bars: int, max_sd_zones: int = MAX_SD_ZONES,
+def point_zones(df: pd.DataFrame, window: int, display_bars: int, per_side: int | None = None,
                 half_life: float = SD_HALF_LIFE, ign_range_atr: float = IGNITION_RANGE_ATR, ign_vol_mult: float = IGNITION_VOL,
                 connect_pct: float = SD_CONNECT_PCT, dense_atr: float = SD_DENSE_ATR, dense_points: int = SD_DENSE_POINTS,
-                min_points: int = SD_MIN_POINTS, point_window: int = SD_POINT_WINDOW) -> list[dict]:
+                min_points: int = SD_MIN_POINTS, point_window: int | None = None) -> list[dict]:
     """Supply / demand boxes where swing candles' wick TIPS and body BASES line up (owner, 2026-12-18: narrow boxes, a
     connection only tip to tip, base to base or tip to base, never a tip in the middle of another wick).
-    * Points: each swing high (min(point_window, window) bars each side) and each ignition candle gives two points for
-      supply, its high (tip) and its body top (base); each swing low two for demand, its low and its body bottom.
-    * A zone: min_points or more points from two candles or more, all within connect_pct % of each other. Where
+    * Points: every candle (point_window 0; else the swing highs / lows of min(point_window, window) bars each side) gives
+      its high and low (tips) and its body top and bottom (bases). One pool: a price level is a level.
+    * A zone: min_points (3) or more points, any mix of tips and bases, from two candles or more, all within connect_pct % of each other. Where
       dense_points or more sit within dense_atr x ATR, those rank first and the box is only that dense cluster.
-    * Picked best first (dense, then recency-weighted points, doubled with an ignition candle), each candle in one zone.
+    * Picked best first (dense, then recency-weighted points, doubled with an ignition candle), each candle side in one
+      zone. Shown: the zones the last close is in and the per_side nearest above and below it.
     * Box: the lowest to the highest connected point (at least MIN_BOX_ATR x ATR tall), so about half the wick box.
     * A lone ignition candle (LONE_IGNITION): its own tip and base.
     Each: kind "L" / "H", low, high, x0, x_last, wicks (candles), points, tips, bases, dense, ign, score."""
+    per_side = SD_PER_SIDE if per_side is None else per_side
+    point_window = SD_POINT_WINDOW if point_window is None else point_window
     df = df[~df.index.duplicated(keep="last")]
     n = len(df)
     atr = atr_series(df)
@@ -139,49 +144,53 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, max_sd_zones: 
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
     start = n - display_bars
     ign = {i for i in ignition_bars(df, ign_range_atr, ign_vol_mult, atr=atr) if i >= start}
-    swing = {(i, k) for i, _, k in pivots(df, min(point_window, window)) if i >= start}
+    swing = ({(i, k) for i in range(start, n) for k in ("H", "L")} if point_window <= 0 else
+             {(i, k) for i, _, k in pivots(df, min(point_window, window)) if i >= start})
     weight = lambda i: 0.5 ** ((n - 1 - i) / (half_life * display_bars))
     out = []
+    pts = []                                                          # (price, candle, "tip" | "base", "H" | "L"): swing highs and
+    for i in sorted({i for i, _ in swing} | ign):                     # lows together (owner, 2026-12-18: a level is a level,
+        for side in ("H", "L"):                                       # whichever way price turned there)
+            if (i, side) in swing or i in ign:
+                tip, base = (h[i], max(o[i], c[i])) if side == "H" else (l[i], min(o[i], c[i]))
+                pts += [(float(tip), i, "tip", side), (float(base), i, "base", side)]
+    used = set()                                                      # (candle, side) already in a zone
+    while True:
+        free = sorted(p for p in pts if (p[1], p[3]) not in used)
+        best = None
+        for k, (lo, *_rest) in enumerate(free):                       # every window starting at a point
+            win = [p for p in free[k:] if p[0] <= lo * (1 + connect_pct / 100)]
+            dense = [p for p in win if p[0] <= lo + dense_atr * a]
+            if len({p[1] for p in dense}) >= 2 and len(dense) >= dense_points:
+                win, is_dense = dense, True
+            else:
+                is_dense = False
+            bars = {p[1] for p in win}
+            if len(bars) < 2 or len(win) < min_points:
+                continue
+            if any(win[0][0] <= z["high"] and z["low"] <= win[-1][0] for z in out):
+                continue                                              # overlaps a zone already picked: one box there
+            has_ign = bool(bars & ign)
+            score = sum(weight(i) for i in bars) * (1 + 0.5 * (len(win) - len(bars))) * (IGNITION_SCORE if has_ign else 1.0)
+            key = (is_dense, score)
+            if best is None or key > best[0]:
+                best = (key, win, bars, has_ign, is_dense, score)
+        if best is None:
+            break
+        _, win, bars, has_ign, is_dense, score = best
+        used |= {(p[1], p[3]) for p in win}
+        lo, hi = min(p[0] for p in win), max(p[0] for p in win)
+        if hi - lo < MIN_BOX_ATR * a:
+            mid = (lo + hi) / 2
+            lo, hi = mid - MIN_BOX_ATR / 2 * a, mid + MIN_BOX_ATR / 2 * a
+        nh = sum(p[3] == "H" for p in win)
+        out.append({"kind": "H" if nh * 2 > len(win) else "L", "low": float(lo), "high": float(hi), "x0": df.index[min(bars)],
+                    "x_last": df.index[max(bars)], "wicks": len(bars), "points": len(win),
+                    "tips": sum(p[2] == "tip" for p in win), "bases": sum(p[2] == "base" for p in win), "dense": is_dense,
+                    "ign": has_ign, "score": float(score) * (2.0 if is_dense else 1.0)})
+    used_bars = {i for i, _ in used}
     for kind in ("L", "H"):
-        cands = sorted({i for i, k in swing if k == kind} | ign)
-        pts = []                                                      # (price, candle, "tip" | "base")
-        for i in cands:
-            tip, base = (l[i], min(o[i], c[i])) if kind == "L" else (h[i], max(o[i], c[i]))
-            pts += [(float(tip), i, "tip"), (float(base), i, "base")]
-        used = set()
-        while True:
-            free = sorted(p for p in pts if p[1] not in used)
-            best = None
-            for k, (lo, _, _) in enumerate(free):                       # every window starting at a point
-                win = [p for p in free[k:] if p[0] <= lo * (1 + connect_pct / 100)]
-                dense = [p for p in win if p[0] <= lo + dense_atr * a]
-                if len({p[1] for p in dense}) >= 2 and len(dense) >= dense_points:
-                    win, is_dense = dense, True
-                else:
-                    is_dense = False
-                bars = {p[1] for p in win}
-                if len(bars) < 2 or len(win) < min_points:
-                    continue
-                if any(z["kind"] == kind and win[0][0] <= z["high"] and z["low"] <= win[-1][0] for z in out):
-                    continue                                          # overlaps a zone already picked: one box there
-                has_ign = bool(bars & ign)
-                score = sum(weight(i) for i in bars) * (1 + 0.5 * (len(win) - len(bars))) * (IGNITION_SCORE if has_ign else 1.0)
-                key = (is_dense, score)
-                if best is None or key > best[0]:
-                    best = (key, win, bars, has_ign, is_dense, score)
-            if best is None:
-                break
-            _, win, bars, has_ign, is_dense, score = best
-            used |= bars
-            lo, hi = min(p[0] for p in win), max(p[0] for p in win)
-            if hi - lo < MIN_BOX_ATR * a:
-                mid = (lo + hi) / 2
-                lo, hi = mid - MIN_BOX_ATR / 2 * a, mid + MIN_BOX_ATR / 2 * a
-            out.append({"kind": kind, "low": float(lo), "high": float(hi), "x0": df.index[min(bars)], "x_last": df.index[max(bars)],
-                        "wicks": len(bars), "points": len(win), "tips": sum(p[2] == "tip" for p in win),
-                        "bases": sum(p[2] == "base" for p in win), "dense": is_dense, "ign": has_ign,
-                        "score": float(score) * (2.0 if is_dense else 1.0)})
-        for i in sorted(ign - used) if LONE_IGNITION else ():         # a lone ignition candle, on the side it left from
+        for i in sorted(ign - used_bars) if LONE_IGNITION else ():         # a lone ignition candle, on the side it left from
             if (c[i] > o[i]) != (kind == "L"):
                 continue
             tip, base = (l[i], min(o[i], c[i])) if kind == "L" else (h[i], max(o[i], c[i]))
@@ -191,8 +200,12 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, max_sd_zones: 
                 lo, hi = mid - MIN_BOX_ATR / 2 * a, mid + MIN_BOX_ATR / 2 * a
             out.append({"kind": kind, "low": float(lo), "high": float(hi), "x0": df.index[i], "x_last": df.index[i], "wicks": 1,
                         "points": 2, "tips": 1, "bases": 1, "dense": False, "ign": True, "score": weight(i) * IGNITION_SCORE})
-    out.sort(key=lambda z: z["score"], reverse=True)
-    return out[:max_sd_zones]
+    last = float(c[-1])
+    above = sorted((z for z in out if z["low"] > last), key=lambda z: z["low"])[:per_side]
+    below = sorted((z for z in out if z["high"] < last), key=lambda z: -z["high"])[:per_side]
+    keep = [z for z in out if z["low"] <= last <= z["high"]] + above + below
+    keep.sort(key=lambda z: z["score"], reverse=True)
+    return keep
 
 
 def wick_zones(df: pd.DataFrame, window: int, display_bars: int, tol_atr: float = WICK_TOL_ATR, max_wicks: int = MAX_WICKS,
@@ -255,14 +268,27 @@ def _connects(b: dict) -> str:
     return f"{b['wicks']} wick{'s' if b['wicks'] != 1 else ''}"
 
 
-def classify(sd_zones: list[dict], close: float, prev_close: float | None = None, unit: str = "today") -> list[dict]:
-    """Below the last close: demand (black). Above it: supply (red). A zone the close is inside goes by its middle.
+def classify(sd_zones: list[dict], close: float, prev_close: float | None = None, unit: str = "today",
+             closes=None) -> list[dict]:
+    """Below the last close: demand (black). Above it: supply (red). A zone the close is inside: see below.
     prev_close (the close before): a zone the last close broke through (up through a supply zone's top, or down through
     a demand zone's bottom) is "broken": drawn dashed in the colour it had, labelled, so the chart shows what an alert
     called a supply zone breakout (owner, 2026-12-17: the zone had flipped to demand and looked missing). unit names
-    the bar in the label: "today" on a daily chart, "this week" on a weekly one (prev_close is then last week's close)."""
+    the bar in the label: "today" on a daily chart, "this week" on a weekly one (prev_close is then last week's close).
+    Price inside a zone (owner, 2026-12-18): it keeps the side it had before price came in (from below: supply, from
+    above: demand), drawn dashed, until a close goes through it; closes (the chart's closes, oldest first) find the last
+    close outside the zone, else prev_close, else the zone's middle decides."""
     out = []
+    hist = [float(x) for x in closes][:-1] if closes is not None else ([prev_close] if prev_close is not None else [])
     for b in sd_zones:
+        inside = b["low"] <= close <= b["high"]
+        before = next((x for x in reversed(hist) if not b["low"] <= x <= b["high"]), None) if inside else None
+        if inside and before is not None:
+            side = "Supply" if before < b["low"] else "Demand"
+            out.append(dict(b, side=side, color=SUPPLY_COLOR if side == "Supply" else DEMAND_COLOR, broken=True, inside=True,
+                            label=f"{side} {b['low']:.2f}–{b['high']:.2f} ({_connects(b)}{', ignition' if b['ign'] else ''})"
+                                  f" - price inside the {side.lower()} zone"))
+            continue
         demand = (b["low"] + b["high"]) / 2 <= close
         up = prev_close is not None and prev_close <= b["high"] < close          # supply zone broken today (now demand)
         down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (now supply)
@@ -347,15 +373,21 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
         found.append({"kind": "demand" if up else "supply", "low": lo, "high": hi, "x0": df.index[b0], "pattern": pattern,
                       "base": i - b0, "touches": touches, "strength": float(rng[i] / a)})
     last = float(c[-1])
+    lo_b, hi_b = np.minimum(o, c)[max(0, n - display_bars):], np.maximum(o, c)[max(0, n - display_bars):]
+    h_d, l_d = h[max(0, n - display_bars):], l[max(0, n - display_bars):]
     out = []
     for kind in ("demand", "supply"):
         side = [z for z in found if z["kind"] == kind]
         side.sort(key=lambda z: abs((z["low"] + z["high"]) / 2 - last))
         for z in side[:per_side]:
             fresh = "fresh" if z["touches"] == 0 else "tested once" if z["touches"] == 1 else f"tested {z['touches']}x"
+            inn = lambda x: int(((x >= z["low"]) & (x <= z["high"])).sum())      # the chart's tips / bases inside (owner, 2026-12-18)
+            z = dict(z, tips=inn(h_d) + inn(l_d), bases=inn(lo_b) + inn(hi_b))
             out.append(dict(z, color=TXT_DEMAND_COLOR if kind == "demand" else TXT_SUPPLY_COLOR,
+                            inside=z["low"] <= last <= z["high"],
                             label=f"Txtbook {kind} {z['pattern']} {z['low']:.2f}–{z['high']:.2f} ({z['base']}-candle base, "
-                                  f"{z['strength']:.1f} ATR move, {fresh})"))
+                                  f"{z['strength']:.1f} ATR move, {fresh}; {z['tips']} tips + {z['bases']} bases inside)"
+                                  + (" - price inside" if z["low"] <= last <= z["high"] else "")))
     return out
 
 

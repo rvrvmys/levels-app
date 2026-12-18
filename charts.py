@@ -50,7 +50,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
     for tz in txt_zones or []:                # textbook zones: dotted, label under the box's bottom left
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
-                      fillcolor="rgba(0,0,0,0)", line=dict(color=tz["color"], width=1.6, dash="dot"))
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=tz["color"], width=1.6, dash="dash" if tz.get("inside") else "dot"))   # dashed: price inside
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=tz["low"], yref="y", yanchor="top", showarrow=False,
                            text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
     lo, hi = float(df["Low"].min()), float(df["High"].max())

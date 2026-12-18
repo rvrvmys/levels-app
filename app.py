@@ -37,7 +37,7 @@ def compute(raw, cfg: dict):
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown)), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
-                           "this week" if cfg["interval"] == "1wk" else "today")
+                           "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
     txt = wb.txtbook_zones(raw, len(shown))                        # the books' base + departure zones (owner, 2026-12-18)
     return shown, zones, sd_zones, smas, txt
