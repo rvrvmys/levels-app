@@ -17,9 +17,10 @@ for _m in (wb, charts):
 
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
-st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone joins 2 to 6 swing wicks "
-           "(base of the candle body to the tip) that overlap, plus ignition candles (1.5 ATR range on 1.5x volume; one on its own is a zone too); "
-           "it spans the furthest wick tip to the furthest body edge. Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
+st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 2 or more swing "
+           "candles' wick tips and body bases (the body's edge) line up within 1% (3 or more within half an ATR rank first), "
+           "ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. The box spans only the "
+           "points that line up. Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
            "candles (the base) a big candle (1.5 ATR or more) left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (support), "
            "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
            "horizontal line follows your mouse with the price under it.")

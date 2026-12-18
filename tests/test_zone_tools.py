@@ -6,6 +6,20 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import zone_tools as wb  # noqa: E402
+import pytest  # noqa: E402
+
+WICK_TESTS = {"test_two_to_six_overlapping_low_wicks_make_one_demand_zone", "test_no_box_when_wicks_do_not_overlap_and_at_most_six_join",
+              "test_ignition_candle_joins_a_box_with_one_other_wick_and_ranks_first", "test_high_wicks_make_supply_zones_above_price_red",
+              "test_a_lone_ignition_candle_is_a_zone_on_the_side_it_left_from", "test_min_wicks_and_lone_ignition_are_settings"}
+
+
+@pytest.fixture(autouse=True)
+def _wick_method(request, monkeypatch):
+    """The wick-box tests run on SD_METHOD "wicks" (the points method, the default since 2026-12-18, has its own)."""
+    if request.node.name in WICK_TESTS:
+        monkeypatch.setattr(wb, "SD_METHOD", "wicks")
+
+
 
 
 def bars(rows, start="2025-01-02"):
@@ -184,3 +198,45 @@ def test_min_wicks_and_lone_ignition_are_settings(monkeypatch):
     monkeypatch.setattr(wb, "MIN_WICKS", 2)
     monkeypatch.setattr(wb, "LONE_IGNITION", False)
     assert not [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 70) if b["wicks"] == 1]
+
+
+def put_high(rows, i, tip, body_top):
+    rows[i][1] = tip
+    rows[i][0] = rows[i][3] = body_top
+    for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):            # neighbours stay lower so bar i is a swing high
+        rows[j][1] = min(rows[j][1], body_top - 1.0)
+
+
+def _low_bg(n=70):
+    """flat() moved well below the supply tests' highs (110+)."""
+    return [[o - 10, h - 10, l - 10, c - 10, v] for o, h, l, c, v in flat(n)]
+
+
+def test_points_connect_tips_and_bases_not_a_tip_inside_another_wick():
+    """Owner, 2026-12-18 (META 710-735): a narrow box where tips / bases line up; one tip alone in the middle of a long
+    wick connects nothing."""
+    rows = _low_bg()
+    put_high(rows, 12, 125.0, 120.6)          # a long wick: tip 125, base 120.6
+    put_high(rows, 24, 121.0, 120.7)          # base 120.7 lines up with candle 12's base (and its tip 121 is 0.3% off)
+    put_high(rows, 36, 123.0, 117.0)          # tip 123: in the middle of candle 12's wick, near no tip / base -> no zone
+    put_high(rows, 48, 120.8, 118.0)          # tip 120.8 lines up too
+    df = bars([tuple(r) for r in rows])
+    zs = [z for z in wb.supply_demand_zones(df, 3, 70) if z["kind"] == "H" and z["low"] > 110]
+    assert len(zs) == 1, zs
+    z = zs[0]
+    assert z["low"] >= 120.5 and z["high"] <= 121.1 and z["wicks"] == 3 and z["tips"] >= 2 and z["bases"] >= 2
+    assert z["high"] - z["low"] < 0.5 * (125.0 - 117.0)              # far narrower than the wick box would be
+    assert "tips" in wb.classify(zs, 100.0)[0]["label"]
+
+
+def test_points_need_two_candles_and_dense_cluster_ranks_first(monkeypatch):
+    rows = _low_bg()
+    put_high(rows, 12, 120.5, 120.0)          # one candle's own tip and base: never a zone by themselves
+    df = bars([tuple(r) for r in rows])
+    assert not [z for z in wb.point_zones(df, 3, 70) if z["kind"] == "H" and z["low"] > 110]
+    put_high(rows, 30, 130.6, 128.0)          # two candles' tips at 130.6 / 130.7: a zone, not dense (2 points)
+    put_high(rows, 42, 130.7, 129.0)
+    put_high(rows, 54, 120.4, 119.0)          # third point near 120: dense cluster with candle 12 (3 points)
+    df = bars([tuple(r) for r in rows])
+    zs = [z for z in wb.point_zones(df, 3, 70, dense_atr=1.0) if z["kind"] == "H" and z["low"] > 110]
+    assert [z["dense"] for z in zs][:1] == [True] and zs[0]["high"] < 121
