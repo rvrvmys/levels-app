@@ -8,18 +8,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import zone_tools as wb  # noqa: E402
 import pytest  # noqa: E402
 
-WICK_TESTS = {"test_two_to_six_overlapping_low_wicks_make_one_demand_zone", "test_no_box_when_wicks_do_not_overlap_and_at_most_six_join",
-              "test_ignition_candle_joins_a_box_with_one_other_wick_and_ranks_first", "test_high_wicks_make_supply_zones_above_price_red",
-              "test_a_lone_ignition_candle_is_a_zone_on_the_side_it_left_from", "test_min_wicks_and_lone_ignition_are_settings"}
-
-
-@pytest.fixture(autouse=True)
-def _wick_method(request, monkeypatch):
-    """The wick-box tests run on SD_METHOD "wicks" (the points method, the default since 2026-12-18, has its own)."""
-    if request.node.name in WICK_TESTS:
-        monkeypatch.setattr(wb, "SD_METHOD", "wicks")
-
-
 
 
 def bars(rows, start="2025-01-02"):
@@ -40,57 +28,6 @@ def put_low(rows, i, tip, body_bottom):
     rows[i][0] = rows[i][3] = body_bottom
     for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):            # neighbours stay higher so bar i is a swing low
         rows[j][2] = max(rows[j][2], body_bottom + 1.0)
-
-
-def test_two_to_six_overlapping_low_wicks_make_one_demand_zone():
-    rows = flat()
-    for i, (tip, body) in zip((12, 24, 36, 48), ((90.0, 94.0), (91.0, 95.0), (92.0, 93.0), (90.5, 94.5))):
-        put_low(rows, i, tip, body)
-    df = bars([tuple(r) for r in rows])
-    sd_zones = [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
-    assert len(sd_zones) == 1 and sd_zones[0]["wicks"] == 4 and sd_zones[0]["x0"] == df.index[12]
-    assert abs(sd_zones[0]["low"] - 90.0) < 1e-9 and abs(sd_zones[0]["high"] - 95.0) < 1e-9     # lowest wick tip .. highest body bottom
-    c = wb.classify(sd_zones, 100.0)[0]
-    assert c["side"] == "Demand" and c["color"] == "#000000"
-    assert wb.classify(sd_zones, 80.0)[0]["side"] == "Supply" and wb.classify(sd_zones, 80.0)[0]["color"] == "#D32F2F"
-
-
-def test_no_box_when_wicks_do_not_overlap_and_at_most_six_join():
-    rows = flat()
-    put_low(rows, 12, 90.0, 92.0)
-    put_low(rows, 30, 80.0, 82.0)
-    assert [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 70) if b["kind"] == "L" and b["low"] < 95] == []
-    rows = flat(100)
-    for k, i in enumerate(range(10, 90, 10)):                      # eight overlapping lows
-        put_low(rows, i, 90.0 + 0.1 * k, 94.0)
-    sd_zones = [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 100) if b["kind"] == "L" and b["low"] < 95]
-    assert max(b["wicks"] for b in sd_zones) == 6
-
-
-def test_ignition_candle_joins_a_box_with_one_other_wick_and_ranks_first():
-    rows = flat()
-    put_low(rows, 20, 90.0, 94.0)
-    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]                    # ignition: 16 range = way over 1.5 ATR, 6x volume; its low wick 92..100.5
-    df = bars([tuple(r) for r in rows])
-    assert 45 in wb.ignition_bars(df)
-    sd_zones = [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 96]
-    assert sd_zones and sd_zones[0]["ign"] and sd_zones[0]["wicks"] == 2
-    novol = bars([tuple(r[:4] + [0.0]) for r in rows])
-    assert wb.ignition_bars(novol) == set()                       # no volume data: no ignition candles (cannot check 'high volume')
-    assert wb.supply_demand_zones(novol, 3, 70)                            # and no crash
-
-
-def test_high_wicks_make_supply_zones_above_price_red():
-    rows = flat()
-    for i, (top, body) in ((20, (110.0, 106.0)), (45, (110.6, 107.0))):
-        rows[i][1] = top
-        rows[i][0] = rows[i][3] = body
-        for j in (i - 3, i - 2, i - 1, i + 1, i + 2, i + 3):
-            rows[j][1] = min(rows[j][1], body - 1.0)
-    sd_zones = [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 70) if b["kind"] == "H" and b["high"] > 105]
-    assert len(sd_zones) == 1
-    c = wb.classify(sd_zones, 100.0)[0]
-    assert c["side"] == "Supply" and c["color"] == "#D32F2F"
 
 
 def test_atr_and_pivots_are_the_scripts_own():
@@ -141,21 +78,11 @@ def test_pivots_are_the_scripts_own_also_with_tied_prices_and_gaps():
 
 
 def test_a_zone_broken_today_is_dashed_demand_or_supply():
-    z = [{"low": 98.0, "high": 101.0, "wicks": 6, "ign": True}]
+    z = [{"low": 98.0, "high": 101.0, "wicks": 6, "tips": 4, "bases": 2, "ign": True}]
     b = wb.classify(z, 103.0, 100.0)[0]                      # supply zone the close went above today: demand now, drawn dashed red
     assert b["side"] == "Demand" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]
     assert "broken this week" in wb.classify(z, 103.0, 100.0, "this week")[0]["label"]
     assert not wb.classify(z, 103.0, 102.0)[0]["broken"] and not wb.classify(z, 103.0)[0]["broken"]
-
-
-def test_a_lone_ignition_candle_is_a_zone_on_the_side_it_left_from():
-    """Owner, 2026-12-18: a single wick is a base when it is an ignition candle: an up candle's lower wick is demand."""
-    rows = flat()
-    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]
-    df = bars([tuple(r) for r in rows])
-    z = [b for b in wb.supply_demand_zones(df, 3, 70) if b["ign"] and b["wicks"] == 1]   # (its upper wick may join a swing high)
-    assert len(z) == 1 and z[0]["kind"] == "L" and (z[0]["low"], z[0]["high"]) == (92.0, 100.5)
-    assert "(1 wick, ignition)" in wb.classify(z, 107.0)[0]["label"]
 
 
 def test_txtbook_zone_base_departure_edges_pattern_and_freshness():
@@ -184,22 +111,6 @@ def test_txtbook_zone_base_departure_edges_pattern_and_freshness():
     assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in twice]), 60) if t["kind"] == "demand"]
     broke = rows + [[100.0, 100.2, 98.0, 98.5, 1e6]]                                          # closed below: gone
     assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in broke]), 60) if t["kind"] == "demand"]
-
-
-def test_min_wicks_and_lone_ignition_are_settings(monkeypatch):
-    """Owner, 2026-12-18: 1 wick or 2+ to connect is a setting, and so is a lone ignition candle."""
-    rows = flat()
-    put_low(rows, 20, 90.0, 94.0)                                  # one swing low on its own
-    df = bars([tuple(r) for r in rows])
-    assert not [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
-    monkeypatch.setattr(wb, "MIN_WICKS", 1)
-    z = [b for b in wb.supply_demand_zones(df, 3, 70) if b["kind"] == "L" and b["low"] < 95]
-    assert len(z) == 1 and z[0]["wicks"] == 1 and (z[0]["low"], z[0]["high"]) == (90.0, 94.0)
-    rows = flat()
-    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]
-    monkeypatch.setattr(wb, "MIN_WICKS", 2)
-    monkeypatch.setattr(wb, "LONE_IGNITION", False)
-    assert not [b for b in wb.supply_demand_zones(bars([tuple(r) for r in rows]), 3, 70) if b["wicks"] == 1]
 
 
 def put_high(rows, i, tip, body_top):
@@ -249,19 +160,19 @@ def test_points_need_three_from_two_candles_any_mix_and_highs_join_lows(_swing_p
     rows = _low_bg()
     put_high(rows, 12, 120.5, 120.0)          # one candle's own tip and base: never a zone by themselves
     df = bars([tuple(r) for r in rows])
-    assert not [z for z in wb.point_zones(df, 3, 70) if z["low"] > 110]
+    assert not [z for z in wb.supply_demand_zones(df, 3, 70) if z["low"] > 110]
     put_high(rows, 30, 130.6, 128.0)          # two tips only at 130.6 / 130.7: 2 points, below the minimum of 3
     put_high(rows, 42, 130.7, 126.0)
     put_high(rows, 54, 120.4, 117.0)          # a third point near 120 (tip 120.4 + candle 12's tip and base): a zone
     df = bars([tuple(r) for r in rows])
-    zs = [z for z in wb.point_zones(df, 3, 70) if z["low"] > 110]
+    zs = [z for z in wb.supply_demand_zones(df, 3, 70) if z["low"] > 110]
     assert len(zs) == 1 and zs[0]["high"] <= 120.6 and zs[0]["points"] == 3 and zs[0]["tips"] == 2 and zs[0]["bases"] == 1
     rows[62][2], rows[62][0], rows[62][3] = 130.0, 130.65, 131.5      # a swing low whose body bottom sits at 130.65
     for j in (59, 60, 61, 63, 64, 65):
         rows[j][2] = max(rows[j][2], 132.0)
         rows[j][1] = max(rows[j][1], rows[j][2] + 0.5)
     df = bars([tuple(r) for r in rows])
-    zs = [z for z in wb.point_zones(df, 3, 70) if 125 < z["low"] < 130.65 < z["high"]]   # (the raised neighbours make their own zone above)
+    zs = [z for z in wb.supply_demand_zones(df, 3, 70) if 125 < z["low"] < 130.65 < z["high"]]   # (the raised neighbours make their own zone above)
     assert len(zs) == 1 and zs[0]["low"] <= 130.6 and zs[0]["high"] >= 130.7
     assert zs[0]["high"] - zs[0]["low"] <= 0.1 + 0.5 * float(wb.atr_series(df).iloc[-1])             # SD_BOX_ATR at most
 
@@ -283,11 +194,11 @@ def test_points_face_the_price_bottoms_above_tops_below():
     for i, (o_, c_, lo_) in zip((20, 32, 44), ((121.0, 125.0, 120.3), (124.0, 120.6, 120.2), (122.0, 126.0, 120.5))):
         rows[i] = [o_, max(o_, c_) + 1.0, lo_, c_, 1e6]           # candles above the price whose bottoms line up near 120.5
     df = bars([tuple(r) for r in rows])
-    zs = [z for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 110]
+    zs = [z for z in wb.supply_demand_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 110]
     assert zs and all(z["high"] < 122 for z in zs), zs             # the bottoms connect, never their tops
-    assert not [z for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 122]
+    assert not [z for z in wb.supply_demand_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 122]
     a = float(wb.atr_series(df).iloc[-1])
-    assert all(z["high"] - z["low"] <= 0.5 * a + 1e-9 for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.2))   # never over 0.5 ATR
+    assert all(z["high"] - z["low"] <= 0.5 * a + 1e-9 for z in wb.supply_demand_zones(df, 3, 70, per_side=50, connect_atr=0.2))   # never over 0.5 ATR
 
 
 def test_points_label_swing_candles_and_boxes_never_overlap():
@@ -303,17 +214,16 @@ def test_points_label_swing_candles_and_boxes_never_overlap():
     df["High"] = df[["Open", "High", "Close"]].max(axis=1)
     df["Low"] = df[["Open", "Low", "Close"]].min(axis=1)
     for ca in (0.1, 0.25):
-        zs = sorted(wb.point_zones(df, 3, 250, per_side=50, connect_atr=ca), key=lambda z: z["low"])
+        zs = sorted(wb.supply_demand_zones(df, 3, 250, per_side=50, connect_atr=ca), key=lambda z: z["low"])
         assert zs and all(x["high"] <= y["low"] + 1e-9 for x, y in zip(zs, zs[1:])), zs
         assert all("swing_lows" in z for z in zs)
 
 
 def test_crowded_zones_become_lines():
     """Owner, 2026-12-18: a zone too close to the next one up for its label is drawn as a thick line, label above it."""
-    import charts
     zs = [dict(low=10.0, high=11.0), dict(low=11.5, high=12.0), dict(low=20.0, high=21.0)]
-    assert charts._crowded(zs, 1.0) == {0}
-    assert charts._crowded(zs, 0.2) == set()
+    assert wb.crowded(zs, 1.0) == {0}
+    assert wb.crowded(zs, 0.2) == set()
 
 
 def test_lines_join_within_a_tenth_atr_boxes_within_005_and_never_over_half_atr():
@@ -330,3 +240,18 @@ def test_lines_join_within_a_tenth_atr_boxes_within_005_and_never_over_half_atr(
     assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28, kind="H")], a=1.0)) == 2   # supply and demand never join
     assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28, kind="H")], a=1.0, ref=5.0)) == 1      # with ref: both above it
     assert len(wb.merge_zones([z(10.0, 10.1), z(10.18, 10.28)], a=1.0, ref=10.14)) == 2              # one each side of ref
+
+
+def test_a_lone_ignition_candle_is_a_zone_capped_and_a_setting(monkeypatch):
+    """Owner, 2026-12-18: an ignition candle (1.5 ATR range on 1.5x volume) alone is a zone, its tip and base, at most
+    SD_BOX_ATR x ATR; LONE_IGNITION turns that off; no volume, no ignition and no crash."""
+    rows = flat()
+    rows[45] = [100.5, 108.0, 92.0, 107.0, 6e6]                       # a big up candle on 6x volume, under the background
+    df = bars([tuple(r) for r in rows])
+    a = float(wb.atr_series(df).iloc[-1])
+    z = [b for b in wb.supply_demand_zones(df, 3, 70, per_side=50) if b["ign"] and b["wicks"] == 1]
+    assert len(z) == 1 and z[0]["kind"] == "L" and z[0]["high"] == 100.5 and z[0]["high"] - z[0]["low"] <= 0.5 * a + 1e-9
+    monkeypatch.setattr(wb, "LONE_IGNITION", False)
+    assert not [b for b in wb.supply_demand_zones(df, 3, 70, per_side=50) if b["ign"] and b["wicks"] == 1]
+    novol = df.assign(Volume=0.0)
+    assert not [b for b in wb.supply_demand_zones(novol, 3, 70, per_side=50) if b["ign"]]

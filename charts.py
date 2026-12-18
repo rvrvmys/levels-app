@@ -9,6 +9,7 @@ import json
 
 import pandas as pd
 import plotly.graph_objects as go
+import zone_tools as wb
 
 SMA_COLORS = {21: "#1F5BD8", 50: "#6a1b9a", 200: "#FF8C00"}
 GREEN, RED = "#2E9E4F", "#E04646"
@@ -21,13 +22,6 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 
 
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
-
-
-def _crowded(sd_zones: list[dict], label_h: float) -> set[int]:
-    """Positions of the supply / demand zones whose label (above the box) would run into the next zone up: the gap to it is
-    less than one label's height. Those are drawn as a thick line instead of a box (owner, 2026-12-18)."""
-    order = sorted(range(len(sd_zones)), key=lambda k: sd_zones[k]["low"])
-    return {k for k, nxt in zip(order, order[1:]) if sd_zones[nxt]["low"] - sd_zones[k]["high"] < label_h}
 
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
@@ -55,7 +49,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     label_h = LABEL_PX * span * 1.08 / max(height - 120, 100)    # one label's height in price (the y axis shows span + 8%)
-    crowded = _crowded(sd_zones, label_h)
+    crowded = wb.crowded(sd_zones, label_h)
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
         if k in crowded:                      # too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
