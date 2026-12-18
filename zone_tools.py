@@ -169,7 +169,7 @@ def point_zones(df: pd.DataFrame, window: int, display_bars: int, per_side: int 
             if (i, side) in swing or i in ign:
                 tip, base = (h[i], max(o[i], c[i])) if side == "H" else (l[i], min(o[i], c[i]))
                 pts += [(float(x), i, what, side) for x, what in ((tip, "tip"), (base, "base"))
-                        if not facing or (x > ref) == (side == "L")]        # the side facing the price only
+                        if not facing or (x > ref if side == "L" else x < ref)]   # the side facing the price only (none at it)
     used = set()                                                      # (candle, side) already in a zone
     while True:
         free = sorted(p for p in pts if (p[1], p[3]) not in used)
