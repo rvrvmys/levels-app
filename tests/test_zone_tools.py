@@ -288,3 +288,21 @@ def test_points_face_the_price_bottoms_above_tops_below():
     assert not [z for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.5) if z["low"] > 122]
     a = float(wb.atr_series(df).iloc[-1])
     assert all(z["high"] - z["low"] <= 0.5 * a + 1e-9 for z in wb.point_zones(df, 3, 70, per_side=50, connect_atr=0.2))   # never over 0.5 ATR
+
+
+def test_points_label_swing_candles_and_boxes_never_overlap():
+    """Owner, 2026-12-18: a connected candle that is a swing low / high makes a stronger zone, named in the label; the
+    boxes, stretched away from the price, stop at the next zone."""
+    b = dict(kind="L", low=1.0, high=2.0, wicks=2, points=3, tips=2, bases=1, swing_lows=1, swing_highs=0, ign=False)
+    assert wb._connects(b) == "2 tips + 1 base + 1 swing low"
+    import pandas as pd
+    rng = np.random.default_rng(3)
+    p = 100 + np.cumsum(rng.normal(0, 1, 260))
+    df = pd.DataFrame({"Open": p, "High": p + rng.uniform(0, 2, 260), "Low": p - rng.uniform(0, 2, 260),
+                       "Close": p + rng.normal(0, 0.5, 260), "Volume": 1e6}, index=pd.bdate_range("2025-01-01", periods=260))
+    df["High"] = df[["Open", "High", "Close"]].max(axis=1)
+    df["Low"] = df[["Open", "Low", "Close"]].min(axis=1)
+    for ca in (0.1, 0.25):
+        zs = sorted(wb.point_zones(df, 3, 250, per_side=50, connect_atr=ca), key=lambda z: z["low"])
+        assert zs and all(x["high"] <= y["low"] + 1e-9 for x, y in zip(zs, zs[1:])), zs
+        assert all("swing_lows" in z for z in zs)
