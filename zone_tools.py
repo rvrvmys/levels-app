@@ -16,6 +16,8 @@ Tall charts (owner, 2026-12-15): height_factor() grows a chart's height with the
 Shared file: the same text lives in rvrvmys/levels-app (zone_tools.py) and rvrvmys/AutoTasks (markethealth/zone_tools.py).
 Change both together.
 """
+import bisect
+
 import numpy as np
 import pandas as pd
 
@@ -131,8 +133,8 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
     if not a > 0 or n < 20:
         return []
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
-    start = n - display_bars
-    ign = {i for i in ignition_bars(df, ign_range_atr, ign_vol_mult, atr=atr) if i >= start}
+    start = max(0, n - display_bars)
+    ign = {i for i in ignition_bars(df, ign_range_atr, ign_vol_mult, atr=atr) if start <= i < n - 1}   # today's candle: no point
     swing = ({(i, k) for i in range(start, n - 1) for k in ("H", "L")} if point_window <= 0 else
              {(i, k) for i, _, k in pivots(df, min(point_window, window)) if i >= start})
     weight = lambda i: 0.5 ** ((n - 1 - i) / (half_life * display_bars))
@@ -149,9 +151,10 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
     used = set()                                                      # (candle, side) already in a zone
     while True:
         free = sorted(p for p in pts if (p[1], p[3]) not in used)
+        prices = [p[0] for p in free]
         best = None
-        for k, (lo, *_rest) in enumerate(free):                       # every window starting at a point
-            win = [p for p in free[k:] if p[0] <= lo + connect_atr * a]
+        for k, lo in enumerate(prices):                               # every window starting at a point
+            win = free[k:bisect.bisect_right(prices, lo + connect_atr * a, k)]
             is_dense = len(win) >= dense_points
             bars = {p[1] for p in win}
             if len(bars) < 2 or len(win) < min_points:
