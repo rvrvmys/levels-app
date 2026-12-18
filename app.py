@@ -46,6 +46,10 @@ with st.form("f"):
     box, _ = st.columns([1, 6])                        # a small ticker field, not the whole page width (owner, 2026-12-18)
     ticker = box.text_input("Ticker", value="SPY", max_chars=10).strip().upper()
     st.form_submit_button("Show charts")
+c1, c2, c3, _ = st.columns([1.3, 1.3, 1.3, 4])            # which zone methods to draw, all on by default (owner, 2026-12-18)
+show_sr = c1.checkbox("Support / resistance", value=True)
+show_sd = c2.checkbox("Supply / demand", value=True)
+show_txt = c3.checkbox("Textbook zones", value=True)
 
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")
@@ -65,8 +69,10 @@ for tf, cfg in lv.TIMEFRAMES.items():
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
     height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
-    page = charts.chart_html(shown, f"{ticker} {tf} – support / resistance zones and supply / demand zones", zones, sd_zones, smas,
-                             tf == "Weekly", height, txt_zones=txt)
+    zones, sd_zones, txt = (zones if show_sr else []), (sd_zones if show_sd else []), (txt if show_txt else [])
+    page = charts.chart_html(shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
+                             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
+                             zones, sd_zones, smas, tf == "Weekly", height, txt_zones=txt)
     if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
         st.iframe(page, height=height + 10)
     else:
