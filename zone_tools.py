@@ -46,6 +46,7 @@ SD_POINT_WINDOW = _get("SD_POINT_WINDOW", 0)             # candles for the point
 SD_BOX_ATR = _get("SD_BOX_ATR", 0.5)                     # owner, 2026-12-18: a joined supply / demand box is at most this many ATR tall
 SD_FACING = _get("SD_FACING", True)                      # owner, 2026-12-18: above the price only candle BOTTOMS (low tip, body
                                                          # bottom) connect and count, below it only TOPS (high tip, body top)
+SD_REJECT_WICK = _get("SD_REJECT_WICK", 0.25)            # owner, 2026-12-19: a rejection (supply) / support (demand) wick is this share of the candle's range or more
 SD_PER_SIDE = _get("SD_PER_SIDE", 4)                     # points boxes shown: the ones price is in, and this many nearest above
                                                          # and below the last close (owner, 2026-12-18, META: the zones near price)
 DEMAND_COLOR, SUPPLY_COLOR = "#000000", "#D32F2F"
@@ -104,7 +105,8 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
                         half_life: float = SD_HALF_LIFE, ign_range_atr: float = IGNITION_RANGE_ATR, ign_vol_mult: float = IGNITION_VOL,
                         connect_atr: float | None = None, dense_points: int = SD_DENSE_POINTS,
                         min_points: int = SD_MIN_POINTS, point_window: int | None = None,
-                        facing: bool | None = None, box_atr: float | None = None) -> list[dict]:
+                        facing: bool | None = None, box_atr: float | None = None,
+                        reject_wick: float | None = None) -> list[dict]:
     """Supply / demand boxes in the last display_bars bars of df where candles' wick TIPS and body BASES line up (owner, 2026-12-18: narrow boxes, a
     connection only tip to tip, base to base or tip to base, never a tip in the middle of another wick).
     * Points: every candle but the last (point_window 0; else the swing highs / lows of min(point_window, window) bars each side) gives
@@ -120,7 +122,11 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
       within SD_MERGE_LINE_ATR (0.1) x ATR of a zone and boxes within SD_MERGE_BOX_ATR (0.05) x ATR of each other join
       into one box, never taller than box_atr (SD_BOX_ATR, 0.5) x ATR.
     * A lone ignition candle (LONE_IGNITION): its own tip and base, box_atr x ATR from the base at most.
-    Each: kind "L" / "H", low, high, x0, x_last, wicks (candles), points, tips, bases, dense, ign, score."""
+    * Counted, not connected (owner, 2026-12-19): rejections = candles of the chart (not today's) whose upper wick
+      (SD_REJECT_WICK, a quarter of the range or more) reached into or through a supply zone and closed below it; for
+      a demand zone, lower wicks that dipped into it and closed above (price supporting). visits = separate times price
+      came into the zone, from its first candle to today.
+    Each: kind "L" / "H", low, high, x0, x_last, wicks (candles), points, tips, bases, dense, ign, rejections, visits, score."""
     per_side = SD_PER_SIDE if per_side is None else per_side
     point_window = SD_POINT_WINDOW if point_window is None else point_window
     facing = SD_FACING if facing is None else facing
@@ -201,6 +207,16 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
                         "points": 2, "tips": 1, "bases": 1, "dense": False, "swing_lows": int((i, "L") in piv),
                         "swing_highs": int((i, "H") in piv), "ign": True, "score": weight(i) * IGNITION_SCORE})
     out = merge_zones(out, a, box_atr, ref=ref)
+    reject_wick = SD_REJECT_WICK if reject_wick is None else reject_wick
+    rng = np.maximum(h - l, 1e-12)
+    up_wick, low_wick = (h - np.maximum(o, c)) / rng >= reject_wick, (np.minimum(o, c) - l) / rng >= reject_wick
+    for z in out:                                                     # owner, 2026-12-19: price rejections and visits
+        w = slice(start, n - 1)
+        z["rejections"] = int(np.sum((h[w] >= z["low"]) & (c[w] < z["low"]) & up_wick[w]))      # shown on supply
+        z["supports"] = int(np.sum((l[w] <= z["high"]) & (c[w] > z["high"]) & low_wick[w]))      # shown on demand
+        i0 = int(df.index.get_loc(z["x0"]))
+        touch = (h[i0:] >= z["low"]) & (l[i0:] <= z["high"])
+        z["visits"] = int(touch[0]) + int(np.sum(touch[1:] & ~touch[:-1]))
     last = float(c[-1])
     above = sorted((z for z in out if z["low"] > last), key=lambda z: z["low"])[:per_side]
     below = sorted((z for z in out if z["high"] < last), key=lambda z: -z["high"])[:per_side]
@@ -247,11 +263,17 @@ def crowded(sd_zones: list[dict], label_h: float) -> set[int]:
     return {k for k, nxt in zip(order, order[1:]) if sd_zones[nxt]["low"] - sd_zones[k]["high"] < label_h}
 
 
-def _connects(b: dict) -> str:
-    """'2 tips + 2 bases + 1 swing low' (swing lows / highs: the connected candles that are swing points)."""
-    return " + ".join(f"{n} {w}{'s' if n != 1 else ''}" for n, w in ((b["tips"], "tip"), (b["bases"], "base"),
-                                                                   (b.get("swing_lows", 0), "swing low"),
-                                                                   (b.get("swing_highs", 0), "swing high")) if n)
+def _connects(b: dict, side: str = "") -> str:
+    """'2 tips + 2 bases + 1 swing low, 3 rejections, visited 4 times' (swing lows / highs: the connected candles that
+    are swing points; rejections on a supply zone, supports on a demand zone: owner, 2026-12-19)."""
+    r = b.get("supports" if side == "Demand" else "rejections", 0) if side else 0
+    v = b.get("visits", 0)
+    word = "support" if side == "Demand" else "rejection"
+    return (" + ".join(f"{n} {w}{'s' if n != 1 else ''}" for n, w in ((b["tips"], "tip"), (b["bases"], "base"),
+                                                                    (b.get("swing_lows", 0), "swing low"),
+                                                                    (b.get("swing_highs", 0), "swing high")) if n)
+            + (f", {r} {word}{'s' if r != 1 else ''}" if r else "")
+            + (f", visited {v} time{'s' if v != 1 else ''}" if v else ""))
 
 
 def classify(sd_zones: list[dict], close: float, prev_close: float | None = None, unit: str = "today",
@@ -272,7 +294,7 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
         if inside and before is not None:
             side = "Supply" if before < b["low"] else "Demand"
             out.append(dict(b, side=side, color=SUPPLY_COLOR if side == "Supply" else DEMAND_COLOR, broken=True, inside=True,
-                            label=f"{side} {b['low']:.2f}–{b['high']:.2f} ({_connects(b)}{', ignition' if b['ign'] else ''})"
+                            label=f"{side} {b['low']:.2f}–{b['high']:.2f} ({_connects(b, side)}{', ignition' if b['ign'] else ''})"
                                   f" - price inside the {side.lower()} zone"))
             continue
         demand = (b["low"] + b["high"]) / 2 <= close
@@ -284,7 +306,7 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
         note = f" - supply zone broken {unit}" if up else f" - demand zone broken {unit}" if down else ""
         out.append(dict(b, side=side, color=color, broken=broken,
                         label=f"{side} {b['low']:.2f}–{b['high']:.2f} "
-                              f"({_connects(b)}{', ignition' if b['ign'] else ''}){note}"))
+                              f"({_connects(b, side)}{', ignition' if b['ign'] else ''}){note}"))
     return out
 
 
