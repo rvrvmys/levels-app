@@ -17,6 +17,11 @@ for _m in (wb, charts):
 
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
 st.title("Support / resistance levels")
+st.markdown("<style>@keyframes noteblink {0%, 100% {opacity: 1} 50% {opacity: 0.15}} "
+            ".blinknote {color: #000; font-weight: 600; animation: noteblink 1.2s ease-in-out infinite}</style>"
+            "<div class='blinknote'>A blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
+            "broken down, today on the daily chart, this week on the weekly chart.</div>",
+            unsafe_allow_html=True)                    # owner, 2026-12-19
 st.caption("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 3 or more candle "
            "tips and body edges from 2 candles or more line up within the connect box's ATR (above the price candle bottoms, below it "
            "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. Zones close together "
