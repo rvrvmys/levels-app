@@ -6,14 +6,25 @@ Enter a ticker, see the daily (1Y) and weekly (2Y) support/resistance chart.
 Run locally: `pip install -r requirements.txt && streamlit run app.py`
 Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.py`.
 
-## Supply / demand zones over the support / resistance zones (2026-12-15)
+## Zones on the chart (updated 2026-12-19)
 
-For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) candlestick charts with the swing support /
-resistance zones from `spy_qqq_levels.py` (unchanged) and supply / demand zones from `zone_tools.py` on top. A wick runs from the base
-of the candle body to its tip; 2 to 6 swing wicks that overlap (lows with lows, highs with highs, newest first) make one
-unfilled box (a supply / demand zone) from the lowest to the highest point where they connect. Ignition candles (range 1.5 ATR or more on 1.5x
-average volume or more) count as wicks too and their boxes rank first. A zone below the last close is demand (black), one
-above it supply (red). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and vertical lines follow the mouse
-with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
+For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) candlestick charts. Zones are found only in
+the bars the chart shows (daily: the last year, weekly: the last two years); the extra history fetched is for the SMAs and ATR.
+
+* **Support / resistance** (green / red bands): the swing zones from `spy_qqq_levels.py` (unchanged).
+* **Supply / demand** (black / red boxes, `zone_tools.supply_demand_zones`): 3 or more candle wick tips and body edges
+  from 2+ candles within the "connect" box's ATR (default 0.02; weekly charts use 2.5x it). Above the price only candle
+  bottoms count, below it only tops; a long upper wick's tip (a quarter of the candle or more) above the price, or a long
+  lower wick's tip below it, connects too. Close zones join (lines within 0.1 ATR, boxes within 0.05 ATR) up to the
+  "box height cap". Labels: tips, bases, rejection / support tips, swing lows / highs, rejections (upper wicks into a
+  supply zone that closed below it) or supports (the demand mirror), and how many times price visited the zone.
+* **Textbook** (dotted blue / orange, `zone_tools.txtbook_zones`): a base of 1-6 small-body candles, then a departure of
+  one 1.5 ATR candle or 2-3 strong candles of one colour moving 1.5 ATR together; distal edge at the base's far wick,
+  proximal at its near body edge; RBR / DBR / RBD / DBD; departure volume of 1.2x or more is named; fresh or tested once.
+* Below the last close is demand, above it supply; a zone price broke through today, or is inside, is dashed and keeps the
+  side it came from. A zone too close to the next one for its label is a thick line with the label above it.
+
+Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and
+vertical lines follow the mouse with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
 
 `zone_tools.py` (supply / demand zones, the broken-zone rule, chart height) is shared with the AutoTasks repo (`markethealth/zone_tools.py`, used for the report email, Telegram post and stdist Candle tab): the two files are byte-identical, so change both together. Zones price went straight through twice are dropped, as in the reports (owner, 2026-12-15); charts of tickers with a big price range are taller. `requirements.txt` must list matplotlib (`spy_qqq_levels.py` imports it); `tests/test_requirements.py` checks every import is listed.
