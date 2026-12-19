@@ -332,7 +332,6 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
     return zone_tools.build_zones_retiring(_given_build_zones, df, window, max_zones, RETIRE_CROSSINGS)
 
 
-
 # Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
 # saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
 FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2y" -> 800 days back, "3y" -> 1165 (AutoTasks: 800 / 1130)
@@ -351,6 +350,7 @@ def fetch_data(ticker: str, period: str, interval: str) -> pd.DataFrame:     # n
     df = adjust(df)[["Open", "High", "Low", "Close", "Volume"]].dropna()
     df.index = pd.to_datetime(df.index).tz_localize(None)
     return df
+
 
 if __name__ == "__main__":
     main()
