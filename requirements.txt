@@ -1,6 +1,8 @@
-streamlit
-yfinance
-pandas
-numpy
-matplotlib
-plotly
+# Upper bounds only (owner, 2026-12-19): a Streamlit Cloud reboot cannot pull a breaking major release; no lower
+# bounds, so the install never fails on an older Python there. Raise a bound once the new major is tested.
+streamlit<2
+yfinance<2
+pandas<4
+numpy<3
+matplotlib<4
+plotly<8

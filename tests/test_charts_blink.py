@@ -19,3 +19,10 @@ def test_broken_zones_blink_boxes_and_thick_lines():
     blink = [s for s in fig.layout.shapes if str(s.line.color).endswith(f",{charts.BLINK_ALPHA})")]
     assert len(blink) == 3 and {s.type for s in blink} == {"rect", "line"}
     assert charts.BLINK_CSS in charts.chart_html(df, "T", [], sd, {}, False, 600, txt_zones=txt)
+
+
+def test_txt_label_moves_over_its_box_when_under_is_taken():
+    """Owner, 2026-12-19: a textbook label that would run into a supply / demand label goes over its box instead."""
+    tz = [dict(low=100.0, high=101.0), dict(low=110.0, high=111.0)]
+    assert charts.txt_label_spots([(99.5, 100.2)], tz, 1.0) == [(101.0, "bottom"), (110.0, "top")]
+    assert charts.txt_label_spots([(99.5, 100.2), (101.0, 102.0)], tz[:1], 1.0) == [(100.0, "top")]   # both taken: under

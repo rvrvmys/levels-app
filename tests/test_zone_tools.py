@@ -255,3 +255,18 @@ def test_a_lone_ignition_candle_is_a_zone_capped_and_a_setting(monkeypatch):
     assert not [b for b in wb.supply_demand_zones(df, 3, 70, per_side=50) if b["ign"] and b["wicks"] == 1]
     novol = df.assign(Volume=0.0)
     assert not [b for b in wb.supply_demand_zones(novol, 3, 70, per_side=50) if b["ign"]]
+
+
+def test_txtbook_departure_never_today():
+    """Owner, 2026-12-19: today's candle (maybe still forming) is no departure, as in supply_demand_zones; the same
+    candle a day later is."""
+    rows = []
+    for i in range(40):
+        p = 120 - i * 0.5
+        rows.append([p + 0.5, p + 0.6, p - 0.6, p - 0.5, 1e6])
+    for p in (100.0, 100.3, 99.8):
+        rows.append([p, p + 0.5, p - 0.5, p + 0.1, 1e6])
+    rows.append([100.0, 106.2, 99.6, 106.0, 3e6])               # the departure as the last (today's) candle
+    assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in rows]), 60) if t["kind"] == "demand"]
+    rows.append([106.0, 106.5, 105.5, 106.2, 1e6])              # a day later it counts
+    assert [t for t in wb.txtbook_zones(bars([tuple(r) for r in rows]), 60) if t["kind"] == "demand"]

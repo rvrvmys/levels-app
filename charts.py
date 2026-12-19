@@ -38,6 +38,20 @@ def _blink(color: str) -> str:
     return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{BLINK_ALPHA})" if len(h) == 6 else color
 
 
+def txt_label_spots(taken: list[tuple[float, float]], txt_zones: list[dict], label_h: float) -> list[tuple[float, str]]:
+    """(y, yanchor) for each textbook zone's label (owner, 2026-12-19: they ran into the supply / demand labels): under the
+    box (its low, "top") as before; if that band of label_h (price) overlaps a label already placed (taken: (low, high)
+    bands) put it over the box (its high, "bottom"); if both are taken, under the box anyway."""
+    taken, out = list(taken), []
+    hits = lambda a, b: any(a < hi and lo < b for lo, hi in taken)
+    for tz in txt_zones:
+        under, over = (tz["low"] - label_h, tz["low"]), (tz["high"], tz["high"] + label_h)
+        (y, anchor), band = ((tz["high"], "bottom"), over) if hits(*under) and not hits(*over) else ((tz["low"], "top"), under)
+        taken.append(band)
+        out.append((y, anchor))
+    return out
+
+
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
@@ -64,6 +78,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     span = (hi - lo) or max(hi, 1.0) * 0.1
     label_h = LABEL_PX * span * 1.08 / max(height - 120, 100)    # one label's height in price (the y axis shows span + 8%)
     crowded = wb.crowded(sd_zones, label_h)
+    taken = []                                # price bands the supply / demand labels use (the textbook labels avoid them)
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
         line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
@@ -76,13 +91,15 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
                           fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
             y, anchor = hl["high"], "bottom"
+        taken.append((y, y + label_h))
         fig.add_annotation(x=end, xref="x", xanchor="right", y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
-    for tz in txt_zones or []:                # textbook zones: dotted, label under the box's bottom left
+    spots = txt_label_spots(taken, txt_zones or [], label_h)
+    for tz, (ty, tanchor) in zip(txt_zones or [], spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
                                                                 dash="dash" if tz.get("inside") or tz.get("breakout") else "dot"))   # dashed: price inside / broken
-        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=tz["low"], yref="y", yanchor="top", showarrow=False,
+        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
     fig.update_layout(
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),

@@ -334,7 +334,8 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
                   per_side: int = _get("TXT_PER_SIDE", 3), depart_bars: int = _get("TXT_DEPART_BARS", 3),
                   keep_broken: bool = False) -> list[dict]:
     """The books' supply / demand zones (owner, 2026-12-18; Seiden / Online Trading Academy, Wyckoff): where price LEFT fast.
-    * Departure: a candle with a range of depart_atr x the ATR before it or more and a body of depart_body of its range or more,
+    * Departure: never today's candle (owner, 2026-12-19: it may still be forming; supply_demand_zones skips it too).
+      A candle with a range of depart_atr x the ATR before it or more and a body of depart_body of its range or more,
       or (owner, 2026-12-19, an expert's rally-base-drop guide) 2 to depart_bars (3) such strong candles of one colour
       that move depart_atr x ATR together, first open to last close. Up = demand, down = supply. Departure volume
       TXT_DEPART_VOL (1.2) x the TXT_VOL_BARS (20) candles before the base or more is named in the label.
@@ -362,7 +363,8 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
     body = np.abs(c - o)
     small = (rng > 0) & (body < base_body * np.where(rng > 0, rng, 1))
     found = []
-    for i in range(max(15, n - display_bars), n):
+    for i in range(max(15, n - display_bars), n - 1):                # today's (maybe still forming) candle is no departure, as
+                                                                      # in supply_demand_zones (owner, 2026-12-19)
         a = atr[i - 1]
         if not a > 0 or body[i] < depart_body * rng[i] or not small[i - 1]:
             continue
@@ -370,7 +372,7 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
         e, move = i, rng[i]                                           # e: the departure's last candle
         if rng[i] < depart_atr * a:
             e = None
-            for k in range(i + 1, min(n, i + depart_bars)):           # a run of strong candles of one colour
+            for k in range(i + 1, min(n - 1, i + depart_bars)):           # a run of strong candles of one colour
                 if (c[k] > o[k]) != up or rng[k] <= 0 or body[k] < depart_body * rng[k]:
                     break
                 if abs(c[k] - o[i]) >= depart_atr * a:
