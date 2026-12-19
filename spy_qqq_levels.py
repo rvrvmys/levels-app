@@ -332,5 +332,25 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
     return zone_tools.build_zones_retiring(_given_build_zones, df, window, max_zones, RETIRE_CROSSINGS)
 
 
+
+# Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
+# saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
+FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2y" -> 800 days back, "3y" -> 1165 (AutoTasks: 800 / 1130)
+
+
+def fetch_data(ticker: str, period: str, interval: str) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)
+    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2y", "3y")."""
+    from datetime import date, timedelta
+    import yfinance as yf
+    today = date.today()
+    start = today - timedelta(days=int(period.rstrip("y")) * FETCH_DAYS_PER_YEAR + FETCH_EXTRA_DAYS)
+    df = yf.Ticker(ticker).history(start=start.isoformat(), end=(today + timedelta(days=2)).isoformat(),
+                                   interval=interval, auto_adjust=False)
+    if df.empty:
+        raise RuntimeError(f"No data returned for {ticker} ({interval}).")
+    df = adjust(df)[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    df.index = pd.to_datetime(df.index).tz_localize(None)
+    return df
+
 if __name__ == "__main__":
     main()

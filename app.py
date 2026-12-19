@@ -15,8 +15,8 @@ import zone_tools as wb
 for _m in (wb, lv, charts):                       # zone_tools first: the other two use it
     importlib.reload(_m)
 
-st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
-st.title("Support / resistance levels")
+st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
+st.title("Supply / demand levels")
 st.markdown("<style>@keyframes noteblink {0%, 100% {opacity: 1} 50% {opacity: 0.15}} "
             ".blinknote {color: #000; font-weight: 600; animation: noteblink 1.2s ease-in-out infinite}</style>"
             "<div class='blinknote'>A blinking box or line is a zone breakout: a supply zone broken up or a demand zone "

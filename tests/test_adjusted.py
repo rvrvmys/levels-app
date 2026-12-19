@@ -40,3 +40,26 @@ def test_adjust_is_idempotent_and_skips_bars_without_adj_close():
     assert lv.adjust(once).equals(once)
     plain = _bars().drop(columns="Adj Close")
     assert lv.adjust(plain).equals(plain)
+
+
+def test_fetch_uses_dates_not_period(monkeypatch):
+    """Owner, 2026-12-19: start / end dates, not period= (Yahoo can serve period queries a session behind)."""
+    import sys, types
+    from datetime import date
+    import spy_qqq_levels as lv
+    seen = {}
+
+    class T:
+        def __init__(self, t):
+            pass
+
+        def history(self, **kw):
+            seen.update(kw)
+            idx = pd.bdate_range("2025-01-01", periods=3)
+            return pd.DataFrame({"Open": 1.0, "High": 2.0, "Low": 0.5, "Close": 1.5, "Adj Close": 1.5, "Volume": 1}, index=idx)
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=T))
+    df = lv.fetch_data("SPY", "2y", "1d")
+    assert "period" not in seen and seen["interval"] == "1d" and seen["auto_adjust"] is False
+    assert (date.today() - date.fromisoformat(seen["start"])).days == 800
+    assert date.fromisoformat(seen["end"]) > date.today() and len(df) == 3
