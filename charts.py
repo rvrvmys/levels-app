@@ -132,18 +132,19 @@ _JS = r"""
   });
   gd.addEventListener("mouseleave", hide);
   var busy = false;
+  function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   gd.on("plotly_relayout", function(ev){
     if (busy) return;
     var keys = Object.keys(ev);
     if (keys.some(function(k){ return k.indexOf("yaxis") === 0; })) return;     // a manual y zoom is kept
-    if (ev["xaxis.autorange"] || ev["autosize"]) { busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(function(){ busy = false; }); return; }
+    if (ev["xaxis.autorange"] || ev["autosize"]) { busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(done, done); return; }
     var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
     if (xr[0] === undefined) return;
     var a = ts(xr[0]), b = ts(xr[1]), lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
     if (!isFinite(lo)) return;
     var pad = (hi - lo || hi * 0.02) * 0.05;
-    busy = true; Plotly.relayout(gd, {"yaxis.range": [lo - pad, hi + pad]}).then(function(){ busy = false; });
+    busy = true; Plotly.relayout(gd, {"yaxis.range": [lo - pad, hi + pad]}).then(done, done);
   });
 })();
 """

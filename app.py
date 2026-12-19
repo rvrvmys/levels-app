@@ -12,7 +12,7 @@ import zone_tools as wb
 
 # Streamlit Cloud keeps its Python process across a redeploy, so a module imported before an update stays old:
 # reload the helper modules on every run.
-for _m in (wb, charts):
+for _m in (wb, lv, charts):                       # zone_tools first: the other two use it
     importlib.reload(_m)
 
 st.set_page_config(page_title="Support / Resistance Levels", layout="wide")
@@ -26,9 +26,9 @@ st.caption("Support / resistance zones (green / red bands) with supply / demand 
            "tips and body edges from 2 candles or more line up within the connect box's ATR (above the price candle bottoms, below it "
            "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. Zones close together "
            "join into one box (lines within 0.1 ATR, boxes within 0.05 ATR), no taller than the height cap. Price inside a zone keeps the colour it had (dashed). A long upper wick (a quarter of the candle or more) above the price, or a long lower wick below it, connects by its tip too, and the weekly chart connects within 2.5x the connect box. Labels also count rejections (upper wicks, a quarter of the candle or more, that reached a supply zone and closed below it), supports (lower wicks that dipped into a demand zone and closed above) and visits (separate times price came into the zone). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
-           "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (support), "
-           "red box = above it (resistance). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; a dashed "
-           "horizontal line follows your mouse with the price under it.")
+           "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (demand), "
+           "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed "
+           "horizontal and vertical lines follow your mouse with the price, % from the last close and the date.")
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -88,7 +88,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
         st.iframe(page, height=height + 10)
     else:
         components.html(page, height=height + 10)
-    with st.expander(f"{tf}: zones and supply / demand zones"):
+    with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
         st.write("**Supply / demand zones**", [b["label"] for b in sd_zones])
         st.write("**Textbook zones**", [t["label"] for t in txt])
