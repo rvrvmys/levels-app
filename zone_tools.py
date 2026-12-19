@@ -316,7 +316,7 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
         color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
         side = "Demand" if demand else "Supply"
         note = f" - supply zone broken {unit}" if up else f" - demand zone broken {unit}" if down else ""
-        out.append(dict(b, side=side, color=color, broken=broken,
+        out.append(dict(b, side=side, color=color, broken=broken, breakout="up" if up else "down" if down else "",
                         label=f"{side} {b['low']:.2f}–{b['high']:.2f} "
                               f"({_connects(b, side)}{', ignition' if b['ign'] else ''}){note}"))
     return out
@@ -331,7 +331,8 @@ TXT_DEMAND_COLOR, TXT_SUPPLY_COLOR = "#1565C0", "#EF6C00"   # blue / orange, dot
 def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get("TXT_DEPART_ATR", 1.5),
                   depart_body: float = _get("TXT_DEPART_BODY", 0.5), base_body: float = _get("TXT_BASE_BODY", 0.5),
                   max_base: int = _get("TXT_MAX_BASE", 6), min_base: int = _get("TXT_MIN_BASE", 1), max_touches: int = _get("TXT_MAX_TOUCHES", 1),
-                  per_side: int = _get("TXT_PER_SIDE", 3), depart_bars: int = _get("TXT_DEPART_BARS", 3)) -> list[dict]:
+                  per_side: int = _get("TXT_PER_SIDE", 3), depart_bars: int = _get("TXT_DEPART_BARS", 3),
+                  keep_broken: bool = False) -> list[dict]:
     """The books' supply / demand zones (owner, 2026-12-18; Seiden / Online Trading Academy, Wyckoff): where price LEFT fast.
     * Departure: a candle with a range of depart_atr x the ATR before it or more and a body of depart_body of its range or more,
       or (owner, 2026-12-19, an expert's rally-base-drop guide) 2 to depart_bars (3) such strong candles of one colour
@@ -345,7 +346,9 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
       departure: DBR / RBR (demand), RBD / DBD (supply).
     * Freshness: a touch is each time price comes back into the zone after leaving it; a zone touched more than
       max_touches times is used up, and one a close went through (beyond its distal edge) is gone. Both are dropped.
-    * Shown: the per_side nearest left on each side (demand below the last close, supply above).
+    * Shown: the per_side nearest left on each side (demand below the last close, supply above). keep_broken (the levels
+      app, owner 2026-12-19): a zone the LAST close went through is kept too, breakout "up" (supply) / "down" (demand),
+      so the chart can blink it; otherwise breakout is "".
     Each: kind "demand" / "supply", low, high, x0 (first base candle), pattern, base (candles), touches, strength
     (departure move / ATR), depart (candles), vol (departure volume x, 0 under TXT_DEPART_VOL)."""
     df = df[~df.index.duplicated(keep="last")]
@@ -386,10 +389,11 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
             continue
         before = c[b0 - 1] - c[max(0, b0 - 1 - TXT_LEG_BARS)] if b0 >= 1 else 0.0
         pattern = ("R" if before > 0 else "D") + "B" + ("R" if up else "D")
-        touches, inside, gone = 0, True, False      # the departure bars leave the zone
+        touches, inside, gone, broke = 0, True, False, ""      # the departure bars leave the zone
         for j in range(e + 1, n):
             if (up and c[j] < lo) or (not up and c[j] > hi):
-                gone = True
+                gone = not (keep_broken and j == n - 1)
+                broke = "" if gone else "down" if up else "up"
                 break
             now = l[j] <= hi if up else h[j] >= lo
             if now and not inside:
@@ -398,12 +402,13 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
         if gone or touches > max_touches:
             continue
         z = {"kind": "demand" if up else "supply", "low": lo, "high": hi, "x0": df.index[b0], "pattern": pattern,
-             "base": i - b0, "touches": touches, "strength": float(move / a), "depart": e - i + 1}
+             "base": i - b0, "touches": touches, "strength": float(move / a), "depart": e - i + 1, "breakout": broke}
         pv = v[max(0, b0 - _get("TXT_VOL_BARS", 20)):b0]                 # departure volume, named in the label
         vol = float(v[i:e + 1].mean() / pv.mean()) if len(pv) and pv.mean() > 0 else 0.0
         z["vol"] = vol if vol >= _get("TXT_DEPART_VOL", 1.2) else 0.0
         found.append(z)
     last = float(c[-1])
+    unit = "this week" if n > 2 and isinstance(df.index, pd.DatetimeIndex) and pd.Series(df.index[-21:]).diff().dt.days.median() >= 4 else "today"
     lo_b, hi_b = np.minimum(o, c)[max(0, n - display_bars):], np.maximum(o, c)[max(0, n - display_bars):]
     h_d, l_d = h[max(0, n - display_bars):], l[max(0, n - display_bars):]
     out = []
@@ -421,7 +426,8 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
                             label=f"Txtbook {kind} {z['pattern']} {z['low']:.2f}–{z['high']:.2f} ({z['base']}-candle base, "
                                   f"{z['strength']:.1f} ATR {str(z['depart']) + '-candle ' if z['depart'] > 1 else ''}move{extra}, "
                                   f"{fresh}; {z['tips']} tips + {z['bases']} bases inside)"
-                                  + (" - price inside" if z["low"] <= last <= z["high"] else "")))
+                                  + (" - price inside" if z["low"] <= last <= z["high"] else "")
+                                  + (f" - broken {unit}" if z["breakout"] else "")))
     return out
 
 

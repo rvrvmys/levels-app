@@ -22,7 +22,9 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   one 1.5 ATR candle or 2-3 strong candles of one colour moving 1.5 ATR together; distal edge at the base's far wick,
   proximal at its near body edge; RBR / DBR / RBD / DBD; departure volume of 1.2x or more is named; fresh or tested once.
 * Below the last close is demand, above it supply; a zone price broke through today, or is inside, is dashed and keeps the
-  side it came from. A zone too close to the next one for its label is a thick line with the label above it.
+  side it came from. A zone too close to the next one for its label is a thick line with the label above it. A supply zone
+  the last close broke above, or a demand zone it broke below (today on daily, this week on weekly; supply / demand and
+  textbook), blinks, box or line (`charts.BLINK_CSS`).
 
 Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and
 vertical lines follow the mouse with the price. `charts.py` builds the Plotly charts. Tests: `pytest tests`.

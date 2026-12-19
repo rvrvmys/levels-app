@@ -39,7 +39,7 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
                            "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
-    txt = wb.txtbook_zones(raw, len(shown))                        # the books' base + departure zones (owner, 2026-12-18)
+    txt = wb.txtbook_zones(raw, len(shown), keep_broken=True)      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
     return shown, zones, sd_zones, smas, txt
 
 

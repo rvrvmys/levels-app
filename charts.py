@@ -24,6 +24,20 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
 
 
+BLINK_ALPHA = 0.996                          # a zone broken today / this week: its line has this opacity, which app.BLINK_CSS
+#                                              finds in the chart's SVG and blinks (owner, 2026-12-19)
+
+
+BLINK_CSS = ("@keyframes zoneblink {0%, 100% {opacity: 1} 50% {opacity: 0.1}} "
+             f".shapelayer path[style*='stroke-opacity: {BLINK_ALPHA}'] {{animation: zoneblink 1.2s ease-in-out infinite}}")
+
+
+def _blink(color: str) -> str:
+    """'#D32F2F' -> 'rgba(211,47,47,0.996)': the same colour, marked for blinking."""
+    h = color.lstrip("#")
+    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{BLINK_ALPHA})" if len(h) == 6 else color
+
+
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
@@ -52,20 +66,22 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     crowded = wb.crowded(sd_zones, label_h)
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
+        line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
         if k in crowded:                      # too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
             mid = (hl["low"] + hl["high"]) / 2
             fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
-                          line=dict(color=hl["color"], width=4, dash=dash))
+                          line=dict(color=line_col, width=4, dash=dash))
             y, anchor = mid, "bottom"
         else:
             fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
-                          fillcolor="rgba(0,0,0,0)", line=dict(color=hl["color"], width=2 if hl.get("broken") else 1.4, dash=dash))
+                          fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
             y, anchor = hl["high"], "bottom"
         fig.add_annotation(x=end, xref="x", xanchor="right", y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
     for tz in txt_zones or []:                # textbook zones: dotted, label under the box's bottom left
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
-                      fillcolor="rgba(0,0,0,0)", line=dict(color=tz["color"], width=1.6, dash="dash" if tz.get("inside") else "dot"))   # dashed: price inside
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
+                                                                dash="dash" if tz.get("inside") or tz.get("breakout") else "dot"))   # dashed: price inside / broken
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=tz["low"], yref="y", yanchor="top", showarrow=False,
                            text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
     fig.update_layout(
@@ -144,4 +160,4 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]))
-    return f"<!doctype html><html><body style='margin:0'>{html}<script>{js}</script></body></html>"
+    return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"

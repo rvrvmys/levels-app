@@ -1,0 +1,21 @@
+import numpy as np
+import pandas as pd
+
+import charts
+import zone_tools as wb
+
+
+def test_broken_zones_blink_boxes_and_thick_lines():
+    """Owner, 2026-12-19: a zone price broke out of / down from today (this week on the weekly chart) blinks, box or
+    thick line; the others don't."""
+    idx = pd.bdate_range("2025-01-01", periods=60)
+    p = 100 + np.cumsum(np.random.default_rng(1).normal(0, 1, 60))
+    df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p + 0.2, "Volume": 1e6}, index=idx)
+    sd = [dict(low=p[-1] - 3, high=p[-1] - 2, x0=idx[10], color=wb.SUPPLY_COLOR, label="a", broken=True, breakout="up"),
+          dict(low=p[-1] - 1.99, high=p[-1] - 1.98, x0=idx[10], color=wb.DEMAND_COLOR, label="b", broken=True, breakout="down"),
+          dict(low=p[-1] + 5, high=p[-1] + 6, x0=idx[10], color=wb.SUPPLY_COLOR, label="c", broken=False, breakout="")]
+    txt = [dict(low=p[-1] + 8, high=p[-1] + 9, x0=idx[5], color=wb.TXT_SUPPLY_COLOR, label="t", breakout="up")]
+    fig = charts.build_figure(df, "T", [], sd, {}, False, 600, txt)
+    blink = [s for s in fig.layout.shapes if str(s.line.color).endswith(f",{charts.BLINK_ALPHA})")]
+    assert len(blink) == 3 and {s.type for s in blink} == {"rect", "line"}
+    assert charts.BLINK_CSS in charts.chart_html(df, "T", [], sd, {}, False, 600, txt_zones=txt)
