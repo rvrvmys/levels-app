@@ -32,14 +32,14 @@ def load(ticker: str) -> dict:
     return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"]) for tf, cfg in lv.TIMEFRAMES.items()}
 
 
-def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR, multi_depart: bool = False):
+def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR, expert: bool = False):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
                            "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
     smas = {n: shown[f"SMA{n}"] for n in cfg["smas"]}
-    txt = wb.txtbook_zones(raw, len(shown), multi_depart=multi_depart)   # the books' base + departure zones (owner, 2026-12-18)
+    txt = wb.txtbook_zones(raw, len(shown), expert=expert)   # the books' base + departure zones (owner, 2026-12-18)
     return shown, zones, sd_zones, smas, txt
 
 
@@ -51,9 +51,11 @@ c1, c2, c3, c6, c4, c5, _ = st.columns([1.3, 1.3, 1.3, 1.5, 1.3, 1.3, 0.5])   # 
 show_sr = c1.checkbox("Support / resistance", value=True)
 show_sd = c2.checkbox("Supply / demand", value=True)
 show_txt = c3.checkbox("Textbook zones", value=True)
-multi_depart = c6.checkbox("Textbook: multi-candle departure", value=False,
-                           help="Textbook zones also from a sharp move of 2-3 strong candles of one colour that together "
-                                "move 1.5 ATR or more (not only one big candle).")      # owner, 2026-12-19: levels app only for now
+expert = c6.checkbox("Textbook: expert rules", value=False,
+                     help="Textbook zones by the expert's guide: the departure may be 2-3 strong candles of one colour "
+                          "(1.5 ATR together); departure volume (1.2x) and a broken swing low / high make a zone stronger; "
+                          "a daily zone inside a weekly one is stronger; boxes at most 1.2 ATR; fresh zones only; the "
+                          "strongest shown, never overlapping.")      # owner, 2026-12-19: levels app only for now
 connect_atr = c4.number_input("S/D connect within (x ATR)", min_value=0.001, max_value=3.0, value=float(wb.SD_CONNECT_ATR), step=0.01,
                               format="%.3f", help="Candle tips / bases this close to each other connect into a supply / demand zone.")
 box_atr = c5.number_input("S/D box height cap (x ATR)", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05,
@@ -73,7 +75,7 @@ except Exception as exc:
 for tf, cfg in lv.TIMEFRAMES.items():
     st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
     try:
-        shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr, multi_depart)
+        shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr, expert)
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
