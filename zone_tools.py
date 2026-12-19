@@ -330,7 +330,8 @@ TXT_DEMAND_COLOR, TXT_SUPPLY_COLOR = "#1565C0", "#EF6C00"   # blue / orange, dot
 def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get("TXT_DEPART_ATR", 1.5),
                   depart_body: float = _get("TXT_DEPART_BODY", 0.5), base_body: float = _get("TXT_BASE_BODY", 0.5),
                   max_base: int = _get("TXT_MAX_BASE", 6), min_base: int = _get("TXT_MIN_BASE", 1), max_touches: int = _get("TXT_MAX_TOUCHES", 1),
-                  per_side: int = _get("TXT_PER_SIDE", 3)) -> list[dict]:
+                  per_side: int = _get("TXT_PER_SIDE", 3), multi_depart: bool | None = None,
+                  depart_bars: int = _get("TXT_DEPART_BARS", 3)) -> list[dict]:
     """The books' supply / demand zones (owner, 2026-12-18; Seiden / Online Trading Academy, Wyckoff): where price LEFT fast.
     * Departure: a candle with a range of depart_atr x the ATR before it or more and a body of depart_body of its range or more.
       Up = demand, down = supply.
@@ -343,8 +344,12 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
     * Freshness: a touch is each time price comes back into the zone after leaving it; a zone touched more than
       max_touches times is used up, and one a close went through (beyond its distal edge) is gone. Both are dropped.
     * Shown: the per_side nearest left on each side (demand below the last close, supply above).
+    * multi_depart (TXT_MULTI_DEPART, off; levels app checkbox, owner 2026-12-19): the departure may also be 2 to
+      depart_bars (3) candles in a row of the same colour, each with a body of depart_body of its range or more, that
+      together move depart_atr x ATR or more (first open to last close) - a sharp drop of several red candles.
     Each: kind "demand" / "supply", low, high, x0 (first base candle), pattern, base (candles), touches, strength
-    (departure range / ATR), color, label."""
+    (departure move / ATR), depart (candles), color, label."""
+    multi_depart = _get("TXT_MULTI_DEPART", False) if multi_depart is None else multi_depart
     df = df[~df.index.duplicated(keep="last")]
     n = len(df)
     if n < 20:
@@ -357,8 +362,21 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
     found = []
     for i in range(max(15, n - display_bars), n):
         a = atr[i - 1]
-        if not a > 0 or rng[i] < depart_atr * a or body[i] < depart_body * rng[i] or not small[i - 1]:
+        if not a > 0 or body[i] < depart_body * rng[i] or not small[i - 1]:
             continue
+        e, move = i, rng[i]                                           # e: the departure's last candle
+        if rng[i] < depart_atr * a:
+            if not multi_depart:
+                continue
+            e = None
+            for k in range(i + 1, min(n, i + depart_bars)):
+                if (c[k] > o[k]) != (c[i] > o[i]) or body[k] < depart_body * rng[k] or rng[k] <= 0:
+                    break
+                if abs(c[k] - o[i]) >= depart_atr * a:
+                    e, move = k, abs(c[k] - o[i])
+                    break
+            if e is None:
+                continue
         b0 = i - 1
         while b0 - 1 >= 0 and i - b0 < max_base and small[b0 - 1]:
             b0 -= 1
@@ -368,18 +386,18 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
         up = c[i] > o[i]
         if up:
             lo, hi = float(min(l[base].min(), l[i])), float(np.maximum(o[base], c[base]).max())
-            if c[i] <= hi:
+            if c[e] <= hi:
                 continue
         else:
             lo, hi = float(np.minimum(o[base], c[base]).min()), float(max(h[base].max(), h[i]))
-            if c[i] >= lo:
+            if c[e] >= lo:
                 continue
         if hi - lo <= 0:
             continue
         before = c[b0 - 1] - c[max(0, b0 - 1 - TXT_LEG_BARS)] if b0 >= 1 else 0.0
         pattern = ("R" if before > 0 else "D") + "B" + ("R" if up else "D")
         touches, inside, gone = 0, True, False      # the departure bar leaves the zone
-        for j in range(i + 1, n):
+        for j in range(e + 1, n):
             if (up and c[j] < lo) or (not up and c[j] > hi):
                 gone = True
                 break
@@ -390,7 +408,7 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
         if gone or touches > max_touches:
             continue
         found.append({"kind": "demand" if up else "supply", "low": lo, "high": hi, "x0": df.index[b0], "pattern": pattern,
-                      "base": i - b0, "touches": touches, "strength": float(rng[i] / a)})
+                      "base": i - b0, "touches": touches, "strength": float(move / a), "depart": e - i + 1})
     last = float(c[-1])
     lo_b, hi_b = np.minimum(o, c)[max(0, n - display_bars):], np.maximum(o, c)[max(0, n - display_bars):]
     h_d, l_d = h[max(0, n - display_bars):], l[max(0, n - display_bars):]
@@ -406,7 +424,7 @@ def txtbook_zones(df: pd.DataFrame, display_bars: int, depart_atr: float = _get(
             out.append(dict(z, color=TXT_DEMAND_COLOR if kind == "demand" else TXT_SUPPLY_COLOR,
                             inside=z["low"] <= last <= z["high"],
                             label=f"Txtbook {kind} {z['pattern']} {z['low']:.2f}–{z['high']:.2f} ({z['base']}-candle base, "
-                                  f"{z['strength']:.1f} ATR move, {fresh}; {z['tips']} tips + {z['bases']} bases inside)"
+                                  f"{z['strength']:.1f} ATR {str(z['depart']) + '-candle ' if z['depart'] > 1 else ''}move, {fresh}; {z['tips']} tips + {z['bases']} bases inside)"
                                   + (" - price inside" if z["low"] <= last <= z["high"] else "")))
     return out
 
