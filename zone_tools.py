@@ -46,6 +46,7 @@ SD_POINT_WINDOW = _get("SD_POINT_WINDOW", 0)             # candles for the point
 SD_BOX_ATR = _get("SD_BOX_ATR", 0.5)                     # owner, 2026-12-18: a joined supply / demand box is at most this many ATR tall
 SD_FACING = _get("SD_FACING", True)                      # owner, 2026-12-18: above the price only candle BOTTOMS (low tip, body
                                                          # bottom) connect and count, below it only TOPS (high tip, body top)
+SD_WEEKLY_CONNECT = _get("SD_WEEKLY_CONNECT", 2.5)       # owner, 2026-12-19: a weekly chart connects within this x SD_CONNECT_ATR (the box's value)
 SD_REJECT_WICK = _get("SD_REJECT_WICK", 0.25)            # owner, 2026-12-19: a rejection (supply) / support (demand) wick is this share of the candle's range or more
 SD_PER_SIDE = _get("SD_PER_SIDE", 4)                     # points boxes shown: the ones price is in, and this many nearest above
                                                          # and below the last close (owner, 2026-12-18, META: the zones near price)
@@ -122,7 +123,10 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
       within SD_MERGE_LINE_ATR (0.1) x ATR of a zone and boxes within SD_MERGE_BOX_ATR (0.05) x ATR of each other join
       into one box, never taller than box_atr (SD_BOX_ATR, 0.5) x ATR.
     * A lone ignition candle (LONE_IGNITION): its own tip and base, box_atr x ATR from the base at most.
-    * Counted, not connected (owner, 2026-12-19): rejections = candles of the chart (not today's) whose upper wick
+    * Rejection tips (owner, 2026-12-19): above the price a candle's HIGH tip also connects when its upper wick is
+      SD_REJECT_WICK (a quarter) of its range or more; below it a long lower wick's low tip. A weekly chart (bars 4+ days
+      apart) connects within SD_WEEKLY_CONNECT (2.5) x connect_atr.
+    * Counted (owner, 2026-12-19): rejections = candles of the chart (not today's) whose upper wick
       (SD_REJECT_WICK, a quarter of the range or more) reached into or through a supply zone and closed below it; for
       a demand zone, lower wicks that dipped into it and closed above (price supporting). visits = separate times price
       came into the zone, from its first candle to today.
@@ -134,6 +138,9 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
     connect_atr = SD_CONNECT_ATR if connect_atr is None else connect_atr
     df = df[~df.index.duplicated(keep="last")]
     n = len(df)
+    reject_wick = SD_REJECT_WICK if reject_wick is None else reject_wick
+    if n > 2 and isinstance(df.index, pd.DatetimeIndex) and pd.Series(df.index[-21:]).diff().dt.days.median() >= 4:
+        connect_atr *= SD_WEEKLY_CONNECT                              # weekly bars (owner, 2026-12-19)
     atr = atr_series(df)
     a = float(atr.iloc[-1])
     if not a > 0 or n < 20:
@@ -147,13 +154,18 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
     ref = float(c[-2])                                                # the side is the one facing yesterday's close, so a zone
     piv = {(i, k) for i, _, k in pivots(df, window)}                  # price broke or entered today keeps the side it had
     out = []
-    pts = []                                                          # (price, candle, "tip" | "base", "H" | "L"): swing highs and
-    for i in sorted({i for i, _ in swing} | ign):                     # lows together (owner, 2026-12-18: a level is a level,
-        for side in ("H", "L"):                                       # whichever way price turned there)
+    rng = np.maximum(h - l, 1e-12)
+    up_wick, low_wick = (h - np.maximum(o, c)) / rng >= reject_wick, (np.minimum(o, c) - l) / rng >= reject_wick
+    pts = []                                                          # (price, candle, "tip" | "base" | "rej", "H" | "L"): swing
+    for i in sorted({i for i, _ in swing} | ign):                     # highs and lows together (owner, 2026-12-18: a level is a
+        for side in ("H", "L"):                                       # level, whichever way price turned there)
             if (i, side) in swing or i in ign:
                 tip, base = (h[i], max(o[i], c[i])) if side == "H" else (l[i], min(o[i], c[i]))
                 pts += [(float(x), i, what, side) for x, what in ((tip, "tip"), (base, "base"))
                         if not facing or (x > ref if side == "L" else x < ref)]   # the side facing the price only (none at it)
+                if facing and (tip > ref if side == "H" else tip < ref) and (up_wick if side == "H" else low_wick)[i]:
+                    pts.append((float(tip), i, "rej", side))          # owner, 2026-12-19: a rejection wick's tip above the price
+                                                                      # (a support wick's below it) forms zones too
     used = set()                                                      # (candle, side) already in a zone
     while True:
         free = sorted(p for p in pts if (p[1], p[3]) not in used)
@@ -187,7 +199,8 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
             hi = min([hi] + [z["low"] for z in out if z["low"] >= mid])
         out.append({"kind": "H" if nh * 2 > len(win) else "L", "low": float(lo), "high": float(hi), "x0": df.index[min(bars)],
                     "x_last": df.index[max(bars)], "wicks": len(bars), "points": len(win),
-                    "tips": sum(p[2] == "tip" for p in win), "bases": sum(p[2] == "base" for p in win), "dense": is_dense,
+                    "tips": sum(p[2] == "tip" for p in win), "bases": sum(p[2] == "base" for p in win),
+                    "rej_tips": sum(p[2] == "rej" for p in win), "dense": is_dense,
                     "swing_lows": sum((i, "L") in piv for i in bars), "swing_highs": sum((i, "H") in piv for i in bars),
                     "ign": has_ign, "score": float(score) * (2.0 if is_dense else 1.0)})
     used_bars = {i for i, _ in used}
@@ -207,9 +220,6 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
                         "points": 2, "tips": 1, "bases": 1, "dense": False, "swing_lows": int((i, "L") in piv),
                         "swing_highs": int((i, "H") in piv), "ign": True, "score": weight(i) * IGNITION_SCORE})
     out = merge_zones(out, a, box_atr, ref=ref)
-    reject_wick = SD_REJECT_WICK if reject_wick is None else reject_wick
-    rng = np.maximum(h - l, 1e-12)
-    up_wick, low_wick = (h - np.maximum(o, c)) / rng >= reject_wick, (np.minimum(o, c) - l) / rng >= reject_wick
     for z in out:                                                     # owner, 2026-12-19: price rejections and visits
         w = slice(start, n - 1)
         z["rejections"] = int(np.sum((h[w] >= z["low"]) & (c[w] < z["low"]) & up_wick[w]))      # shown on supply
@@ -248,7 +258,7 @@ def merge_zones(zones: list[dict], a: float, box_atr: float = SD_BOX_ATR, line_a
             z = dict(x if x["score"] >= y["score"] else y, low=min(x["low"], y["low"]), high=max(x["high"], y["high"]),
                      x0=min(x["x0"], y["x0"]), x_last=max(x["x_last"], y["x_last"]), ign=x["ign"] or y["ign"],
                      dense=x["dense"] or y["dense"], score=x["score"] + y["score"])
-            for f in ("wicks", "points", "tips", "bases", "swing_lows", "swing_highs"):
+            for f in ("wicks", "points", "tips", "bases", "rej_tips", "swing_lows", "swing_highs"):
                 z[f] = x.get(f, 0) + y.get(f, 0)
             out[k:k + 2] = [z]
             changed = True
@@ -270,6 +280,7 @@ def _connects(b: dict, side: str = "") -> str:
     v = b.get("visits", 0)
     word = "support" if side == "Demand" else "rejection"
     return (" + ".join(f"{n} {w}{'s' if n != 1 else ''}" for n, w in ((b["tips"], "tip"), (b["bases"], "base"),
+                                                                    (b.get("rej_tips", 0), "support tip" if side == "Demand" else "rejection tip"),
                                                                     (b.get("swing_lows", 0), "swing low"),
                                                                     (b.get("swing_highs", 0), "swing high")) if n)
             + (f", {r} {word}{'s' if r != 1 else ''}" if r else "")
