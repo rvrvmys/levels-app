@@ -43,3 +43,23 @@ def test_candle_hover_shows_relative_volume():
     assert charts.rel_volume_text(df.assign(Volume=0.0), False)[-1] == ""                # an index: no volume line
     fig = charts.build_figure(df, "T", [], [], {}, False, 600)
     assert fig.data[0].text[-1] == txt[-1] and "text" in fig.data[0].hoverinfo
+
+
+def test_volume_bars_only_at_1x_coloured_by_the_shared_rule():
+    """Owner, 2026-12-20: bars under the price only for candles at 1.0x their 20-bar average volume or more, as tall as
+    the multiple; red on down days, green on up days, a reversal wick flips it (LW Red green, UW Green red), Doji none."""
+    assert charts.volume_side(10, 10.2, 8.5, 9.7) == "green"          # red, long lower wick: LW Red counts green
+    assert charts.volume_side(10, 10.1, 8, 8.2) == "red"            # plain red
+    assert charts.volume_side(10, 12, 9.9, 10.4) == "red"           # small green body, long upper wick: UW Green counts red
+    assert charts.volume_side(10, 11, 9.9, 10.9) == "green"
+    assert charts.volume_side(10, 11, 9, 10.05) == ""               # Doji
+    idx = pd.bdate_range("2025-01-01", periods=25)
+    vol = np.full(25, 1e6)
+    vol[-1], vol[-2] = 3e6, 0.5e6
+    df = pd.DataFrame({"Open": 10.0, "High": 10.2, "Low": 8.5, "Close": 9.7, "Volume": vol}, index=idx)   # LW Red candles
+    xs, ys, cols, hov = charts.volume_bars(df)
+    assert idx[-2] not in xs and xs[-1] == idx[-1] and ys[-1] == 2.79 and cols[-1] == charts.UP and "reversal" in hov[-1]
+    assert all(y >= 1.0 for y in ys)
+    fig = charts.build_figure(df, "T", [], [], {}, False, 980)
+    assert fig.data[0].type == "candlestick" and fig.data[1].type == "bar" and fig.data[1].yaxis == "y2"
+    assert fig.layout.yaxis2.domain[1] < fig.layout.yaxis.domain[0]

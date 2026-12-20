@@ -52,6 +52,48 @@ def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
     return out
 
 
+VOL_PANE = 0.16                               # the volume bars' share of the chart's height (bottom); the price pane starts above
+VOL_GAP = 0.04                                # gap between the two panes
+VOL_MIN = 1.0                                 # owner, 2026-12-20: a bar only for a candle at 1.0x its 20-bar average volume or more
+VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1   # AutoTasks' shared volume-candle rule (markethealth/marketdata.volume_study)
+
+
+def volume_side(o: float, h: float, l: float, c: float) -> str:
+    """'green' / 'red' / '' (Doji) for a candle's volume bar, AutoTasks' shared rule (owner, 2026-12-20: red on down days,
+    except a reversal wick flips it): a red candle with a lower wick of half the range or more (LW Red) counts green, a
+    small-body green one (body 30% of the range or less) with an upper wick of half the range or more (UW Green) counts
+    red; a Doji (body 10% of the range or less) gets no bar."""
+    rng = h - l
+    if not rng > 0:
+        return ""
+    body, top, bottom = abs(c - o), max(o, c), min(o, c)
+    if body / rng <= DOJI_BODY:
+        return ""
+    if c < o:
+        return "green" if (bottom - l) / rng >= VOLUME_WICK else "red"
+    return "red" if (h - top) / rng >= VOLUME_WICK and body / rng <= SMALL_BODY else "green"
+
+
+def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
+    """(dates, heights, colours, hover) of the volume bars: candles at VOL_MIN x their 20-bar average volume or more (the
+    "VolAvg20" column, else worked out from the bars shown), height = that ratio, coloured by volume_side."""
+    if "Volume" not in df:
+        return [], [], [], []
+    vol = df["Volume"].astype(float)
+    avg = df["VolAvg20"] if "VolAvg20" in df else vol.rolling(VOL_AVG_BARS).mean()
+    xs, ys, cols, hov = [], [], [], []
+    for d, o, h, l, c, v, a in zip(df.index, df["Open"], df["High"], df["Low"], df["Close"], vol, avg):
+        if not (v > 0 and a > 0) or v / a < VOL_MIN:
+            continue
+        side = volume_side(float(o), float(h), float(l), float(c))
+        if not side:
+            continue
+        flipped = (side == "green") != (c >= o)
+        xs.append(d); ys.append(round(v / a, 2)); cols.append(UP if side == "green" else DOWN)
+        hov.append(f"{v / a:.1f}x volume" + (" (reversal wick: counted " + side + ")" if flipped else ""))
+    return xs, ys, cols, hov
+
+
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
 
 
@@ -94,6 +136,9 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                  text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
+    vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only
+    fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
+                         showlegend=False))
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
                                  line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
@@ -108,7 +153,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
-    label_h = LABEL_PX * span * 1.08 / max(height - 120, 100)    # one label's height in price (the y axis shows span + 8%)
+    label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - VOL_PANE - VOL_GAP), 100)   # one label's height in price (the price pane shows span + 8%)
     crowded = wb.crowded(sd_zones, label_h)
     taken = []                                # price bands the supply / demand labels use (the textbook labels avoid them)
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
@@ -137,12 +182,14 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
-                   showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y"),
-        yaxis=dict(range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
+                   showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2"),
+        yaxis2=dict(domain=[0, VOL_PANE], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
+                    nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False),
+        yaxis=dict(domain=[VOL_PANE + VOL_GAP, 1], range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
-        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12),
+        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12), bargap=0.25,
     )
     return fig
 
@@ -164,8 +211,13 @@ _JS = r"""
     var fl = gd._fullLayout; if (!fl || !fl._size) return;
     var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
     if (x < s.l || x > s.l + s.w || y < s.t || y > s.t + s.h) { hide(); return; }
-    var rg = fl.yaxis.range, price = rg[1] - (y - s.t) / s.h * (rg[1] - rg[0]);
-    var txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
+    var ya = fl.yaxis, y2 = fl.yaxis2, txt;                      // the price pane, or the volume pane under it
+    if (y2 && y >= y2._offset) {
+      var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x relative volume";
+    } else {
+      var rg = ya.range, price = rg[1] - (y - ya._offset) / ya._length * (rg[1] - rg[0]);
+      txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
+    }
     var vx = x;                                                   // the vertical line jumps to the nearest candle
     try {
       var ms = ts(fl.xaxis.p2d(x - s.l)), lo = 0, hi = T.length - 1;

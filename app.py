@@ -29,7 +29,9 @@ st.caption("Support / resistance zones (green / red bands) with supply / demand 
            "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (demand), "
            "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed "
            "horizontal and vertical lines follow your mouse with the price, % from the last close and the date. Hovering a candle "
-           "also shows its relative volume: its volume over the 20-day average (daily) or 20-week average (weekly).")
+           "also shows its relative volume: its volume over the 20-day average (daily) or 20-week average (weekly). Bars under the price: candles at 1.0x their average volume or more, as tall as that "
+           "multiple; green for an up day, red for a down day, except a reversal wick flips it (a red candle with a long lower wick is green, "
+           "a small green candle with a long upper wick is red); Dojis get no bar.")
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -81,7 +83,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
-    height = int(820 * wb.height_factor(shown))            # a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
+    height = int(980 * wb.height_factor(shown))            # 980 (was 820): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = (zones if show_sr else []), (sd_zones if show_sd else []), (txt if show_txt else [])
     page = charts.chart_html(shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
                              ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),

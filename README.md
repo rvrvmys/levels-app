@@ -29,6 +29,8 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
 
 Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and
 vertical lines follow the mouse with the price. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
-20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). `charts.py` builds the Plotly charts. Tests: `pytest tests`.
+20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
+as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a
+lower wick of half its range is green, a small-body green one with such an upper wick red); Dojis get no bar. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
 
 `zone_tools.py` (supply / demand zones, the broken-zone rule, chart height) is shared with the AutoTasks repo (`markethealth/zone_tools.py`, used for the report email, Telegram post and stdist Candle tab): the two files are byte-identical, so change both together. Zones price went straight through twice are dropped, as in the reports (owner, 2026-12-15); charts of tickers with a big price range are taller. `requirements.txt` must list matplotlib (`spy_qqq_levels.py` imports it); every package has an upper bound below its next major version (a Streamlit Cloud reboot cannot pull a breaking release) and no lower bound; `tests/test_requirements.py` checks both.
