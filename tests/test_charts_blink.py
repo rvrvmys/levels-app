@@ -35,8 +35,8 @@ def test_candle_hover_shows_relative_volume():
     vol[-1] = 2.5e6
     df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": vol}, index=idx)
     txt = charts.rel_volume_text(df, False)
-    assert txt[0] == "" and txt[-1] == "Rel vol 2.3x (2.5M vs 20-day avg 1.1M)"     # avg includes the candle (TradingView MA 20)
-    assert charts.rel_volume_text(df, True)[-1].startswith("Rel vol 2.3x (2.5M vs 20-week avg")        # a finished week
+    assert txt[0] == "" and txt[-1] == "Rel vol 2.33x (2.5M vs 20-day avg 1.1M)"     # avg includes the candle (TradingView MA 20)
+    assert charts.rel_volume_text(df, True)[-1].startswith("Rel vol 2.33x (2.5M vs 20-week avg")        # a finished week
     mon = pd.Timestamp("2026-12-14")
     assert charts._unfinished(mon, True, pd.Timestamp("2026-12-18 15:59")) and not charts._unfinished(mon, True, pd.Timestamp("2026-12-18 16:00"))
     assert charts._unfinished(pd.Timestamp("2026-12-18"), False, pd.Timestamp("2026-12-18 10:00"))
@@ -63,3 +63,14 @@ def test_volume_bars_only_at_1x_coloured_by_the_shared_rule():
     fig = charts.build_figure(df, "T", [], [], {}, False, 980)
     assert fig.data[0].type == "candlestick" and fig.data[1].type == "bar" and fig.data[1].yaxis == "y2"
     assert fig.layout.yaxis2.domain[1] < fig.layout.yaxis.domain[0]
+
+
+def test_volume_pane_fixed_height_and_none_without_volume():
+    """The volume pane stays about 130 px on a tall chart (a big mover) and is left out for an index with no volume."""
+    v1, p1 = charts.vol_pane(980)
+    v2, p2 = charts.vol_pane(2450)
+    assert abs(v1 * 860 - 130) < 1 and abs(v2 * 2330 - 130) < 1 and p1 > v1 and p2 > v2
+    idx = pd.bdate_range("2025-01-01", periods=30)
+    df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": 0.0}, index=idx)
+    fig = charts.build_figure(df, "T", [], [], {}, False, 980)
+    assert fig.layout.yaxis.domain[0] == 0 and fig.layout.yaxis2.visible is False and fig.layout.xaxis.anchor == "y"

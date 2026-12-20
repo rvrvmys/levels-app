@@ -48,12 +48,21 @@ def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
             out.append("")
             continue
         so_far = " so far" if k == len(df) - 1 and _unfinished(df.index[-1], weekly) else ""
-        out.append(f"Rel vol {v / a:.1f}x ({_fmt_vol(v)}{so_far} vs {VOL_AVG_BARS}-{unit} avg {_fmt_vol(a)})")
+        out.append(f"Rel vol {v / a:.2f}x ({_fmt_vol(v)}{so_far} vs {VOL_AVG_BARS}-{unit} avg {_fmt_vol(a)})")
     return out
 
 
-VOL_PANE = 0.16                               # the volume bars' share of the chart's height (bottom); the price pane starts above
-VOL_GAP = 0.04                                # gap between the two panes
+VOL_PANE_PX, VOL_GAP_PX = 130, 30             # the volume pane's height and the gap above it, in pixels (a taller chart for a big
+#                                               mover grows the price pane, not the volume bars)
+
+
+def vol_pane(height: int, has_volume: bool = True) -> tuple[float, float]:
+    """(volume pane top, price pane bottom) as shares of the plot area; (0, 0) when the data has no volume (an index):
+    no volume pane, the price pane takes it all."""
+    if not has_volume:
+        return 0.0, 0.0
+    plot = max(height - 120, 300)                 # the plot area: the chart's height less its top / bottom margins
+    return VOL_PANE_PX / plot, (VOL_PANE_PX + VOL_GAP_PX) / plot
 VOL_MIN = 1.0                                 # owner, 2026-12-20: a bar only for a candle at 1.0x its 20-bar average volume or more
 VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1   # AutoTasks' shared volume-candle rule (markethealth/marketdata.volume_study)
 
@@ -90,7 +99,7 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
             continue
         flipped = (side == "green") != (c >= o)
         xs.append(d); ys.append(round(v / a, 2)); cols.append(UP if side == "green" else DOWN)
-        hov.append(f"{v / a:.1f}x volume" + (" (reversal wick: counted " + side + ")" if flipped else ""))
+        hov.append(f"{v / a:.2f}x volume" + (" (reversal wick: counted " + side + ")" if flipped else ""))
     return xs, ys, cols, hov
 
 
@@ -137,6 +146,8 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
     vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only
+    has_vol = "Volume" in df and float(df["Volume"].fillna(0).sum()) > 0
+    v_top, p_bottom = vol_pane(height, has_vol)
     fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
                          showlegend=False))
     for length, s in smas.items():
@@ -153,7 +164,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                            text=z["label"], font=dict(size=10, color="#222"), align="left")
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
-    label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - VOL_PANE - VOL_GAP), 100)   # one label's height in price (the price pane shows span + 8%)
+    label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - p_bottom), 100)   # one label's height in price (the price pane shows span + 8%)
     crowded = wb.crowded(sd_zones, label_h)
     taken = []                                # price bands the supply / demand labels use (the textbook labels avoid them)
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
@@ -182,10 +193,10 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
-                   showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2"),
-        yaxis2=dict(domain=[0, VOL_PANE], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
-                    nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False),
-        yaxis=dict(domain=[VOL_PANE + VOL_GAP, 1], range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
+                   showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
+        yaxis2=dict(domain=[0, max(v_top, 0.001)], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
+                    nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False, visible=has_vol),
+        yaxis=dict(domain=[p_bottom, 1], range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
@@ -212,7 +223,8 @@ _JS = r"""
     var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
     if (x < s.l || x > s.l + s.w || y < s.t || y > s.t + s.h) { hide(); return; }
     var ya = fl.yaxis, y2 = fl.yaxis2, txt;                      // the price pane, or the volume pane under it
-    if (y2 && y >= y2._offset) {
+    if (y2 && y2.visible && y > ya._offset + ya._length && y < y2._offset) { hide(); return; }   // the gap between the panes
+    if (y2 && y2.visible && y >= y2._offset) {
       var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x relative volume";
     } else {
       var rg = ya.range, price = rg[1] - (y - ya._offset) / ya._length * (rg[1] - rg[0]);
