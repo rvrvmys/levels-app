@@ -145,10 +145,10 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                  text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
-    vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only
+    vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only (lighter shade: 45% opacity)
     has_vol = "Volume" in df and float(df["Volume"].fillna(0).sum()) > 0
     v_top, p_bottom = vol_pane(height, has_vol)
-    fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
+    fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, marker_opacity=0.45, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
                          showlegend=False))
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
