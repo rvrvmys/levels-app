@@ -26,3 +26,20 @@ def test_txt_label_moves_over_its_box_when_under_is_taken():
     tz = [dict(low=100.0, high=101.0), dict(low=110.0, high=111.0)]
     assert charts.txt_label_spots([(99.5, 100.2)], tz, 1.0) == [(101.0, "bottom"), (110.0, "top")]
     assert charts.txt_label_spots([(99.5, 100.2), (101.0, 102.0)], tz[:1], 1.0) == [(100.0, "top")]   # both taken: under
+
+
+def test_candle_hover_shows_relative_volume():
+    """Owner, 2026-12-20: the candle hover shows volume over the 20-bar average (20 days daily, 20 weeks weekly)."""
+    idx = pd.bdate_range("2025-01-01", periods=30)
+    vol = np.full(30, 1e6)
+    vol[-1] = 2.5e6
+    df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": vol}, index=idx)
+    txt = charts.rel_volume_text(df, False)
+    assert txt[0] == "" and txt[-1] == "Rel vol 2.3x (2.5M vs 20-day avg 1.1M)"     # avg includes the candle (TradingView MA 20)
+    assert charts.rel_volume_text(df, True)[-1].startswith("Rel vol 2.3x (2.5M vs 20-week avg")        # a finished week
+    mon = pd.Timestamp("2026-12-14")
+    assert charts._unfinished(mon, True, pd.Timestamp("2026-12-18 15:59")) and not charts._unfinished(mon, True, pd.Timestamp("2026-12-18 16:00"))
+    assert charts._unfinished(pd.Timestamp("2026-12-18"), False, pd.Timestamp("2026-12-18 10:00"))
+    assert charts.rel_volume_text(df.assign(Volume=0.0), False)[-1] == ""                # an index: no volume line
+    fig = charts.build_figure(df, "T", [], [], {}, False, 600)
+    assert fig.data[0].text[-1] == txt[-1] and "text" in fig.data[0].hoverinfo

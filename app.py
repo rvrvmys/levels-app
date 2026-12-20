@@ -28,7 +28,8 @@ st.caption("Support / resistance zones (green / red bands) with supply / demand 
            "join into one box (lines within 0.1 ATR, boxes within 0.05 ATR), no taller than the height cap. Price inside a zone keeps the colour it had (dashed). A long upper wick (a quarter of the candle or more) above the price, or a long lower wick below it, connects by its tip too, and the weekly chart connects within 2.5x the connect box. Labels also count rejections (upper wicks, a quarter of the candle or more, that reached a supply zone and closed below it), supports (lower wicks that dipped into a demand zone and closed above) and visits (separate times price came into the zone). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
            "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (demand), "
            "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed "
-           "horizontal and vertical lines follow your mouse with the price, % from the last close and the date.")
+           "horizontal and vertical lines follow your mouse with the price, % from the last close and the date. Hovering a candle "
+           "also shows its relative volume: its volume over the 20-day average (daily) or 20-week average (weekly).")
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -39,6 +40,7 @@ def load(ticker: str) -> dict:
 
 def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
+    shown = shown.assign(VolAvg20=raw["Volume"].rolling(charts.VOL_AVG_BARS).mean().reindex(shown.index))   # candle hover: relative volume (owner, 2026-12-20)
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
