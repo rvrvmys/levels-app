@@ -306,7 +306,7 @@ _JS = r"""
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
   // frame on the page with it; double tap / all candles brings the full height back.
-  var H0 = gd._fullLayout.height, LP0 = gd._fullLayout.yaxis._length, MIN_PANE = 160, M = gd._fullLayout.margin;
+  var H0 = gd._fullLayout.height, LP0 = gd._fullLayout.yaxis._length, MIN_PANE = Math.min(160, gd._fullLayout.yaxis._length), M = gd._fullLayout.margin;
   function paneHeight(Lp){
     var fl = gd._fullLayout, y2 = fl.yaxis2, vis = y2 && y2.visible, ya = fl.yaxis;
     var vol = vis ? y2._length : 0, gap = vis ? (y2._offset - ya._offset - ya._length) : 0;
@@ -326,7 +326,8 @@ _JS = r"""
     if (!keys.some(function(k){ return k.indexOf("xaxis") === 0 || k.indexOf("yaxis") === 0 || k === "autosize"; })) return;
     var fl = gd._fullLayout, xr = fl.xaxis.range, upd = {};
     var a = ts(xr[0]), b = ts(xr[1]), f0 = ts(XF[0]), f1 = ts(XF[1]);
-    if (ev["xaxis.autorange"] || ev["autosize"]) { a = f0; b = f1; upd["xaxis.range"] = XF.slice(); }
+    if (ev["xaxis.autorange"]) { a = f0; b = f1; upd["xaxis.range"] = XF.slice(); }   // autoscale: all candles; a window
+    //                                                                                   resize (autosize) keeps the zoom
     else if (a < f0 || b > f1) {                                   // past the candles: clamp to them
       var na = Math.max(a, f0), nb = Math.min(b, f1);
       if (nb - na < 864e5 * 3) { na = f0; nb = f1; }               // panned off entirely: all candles

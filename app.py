@@ -95,7 +95,7 @@ except Exception as exc:
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
     head.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
-    pct = hbox.number_input("Height %", min_value=30, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
+    pct = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
                             help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:
         shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr)

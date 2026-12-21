@@ -33,7 +33,7 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   the chart. One input row (each part as wide as its text; wraps on a narrow screen instead of cutting labels): ticker box (no label; Enter or **Show charts**), the three zone checkboxes (Support /
   resistance, Supply / demand, Textbook), then **Connect** and **Box cap** (supply / demand settings in ATRs, this session
   only; the ? explains each). Under it a plain **Note:** that a blinking box or line is a zone breakout. Daily and Weekly
-  headings are the title's size, each with a **Height %** box (30-300, step 10): that chart redraws at that % of its
+  headings are the title's size, each with a **Height %** box (50-300, step 10): that chart redraws at that % of its
   normal height and the page reflows (the charts are drawn into the page itself, `charts.chart_div` via
   `st.html(..., unsafe_allow_javascript=True)`, no frame, so never a scroll bar inside a chart); a new ticker starts again at 100; the page has only a small left padding so the charts get the width.
 * **Labels:** short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price
