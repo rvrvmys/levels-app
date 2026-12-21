@@ -1,6 +1,5 @@
 """Streamlit page: enter a ticker, get interactive daily (1Y) and weekly (2Y) candlestick charts with the swing
 support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zones (zone_tools.py) drawn over them."""
-import html
 import importlib
 import warnings
 
@@ -17,20 +16,31 @@ for _m in (wb, lv, charts):                       # zone_tools first: the other 
     importlib.reload(_m)
 
 st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
-ABOUT = ("Support / resistance zones (green / red bands) with supply / demand zones over them. A supply / demand zone is where 3 or more candle "
-           "tips and body edges from 2 candles or more line up within the Connect box (x ATR) (above the price candle bottoms, below it "
-           "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. Zones close together "
-           "join into one box (lines within 0.1 ATR, boxes within 0.05 ATR), no taller than the Box cap. Price inside a zone keeps the colour it had (dashed). A long upper wick (a quarter of the candle or more) above the price, or a long lower wick below it, connects by its tip too, and the weekly chart connects within 2.5x the connect box. Labels also count rejections (upper wicks, a quarter of the candle or more, that reached a supply zone and closed below it), supports (lower wicks that dipped into a demand zone and closed above) and visits (separate times price came into the zone). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
-           "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (demand), "
-           "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Zone labels are short; point at one for its full description. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 50% (double-click or double-tap shows all candles, again zooms back), double-click resets the weekly; dashed "
-           "horizontal and vertical lines follow your mouse, with the price on the left axis. Hovering a candle "
-           "also shows its relative volume: its volume over the 20-day average (daily) or 20-week average (weekly). Bars under the price: candles at 1.0x their average volume or more, as tall as that "
-           "multiple; green for an up day, red for a down day, except a reversal wick flips it (a red candle with a long lower wick is green, "
-           "a small green candle with a long upper wick is red); Dojis get no bar.")
+ABOUT = """
+<h4>How to read these charts</h4>
+<h5>Zones</h5>
+<p><b>Support / resistance</b> (green / red bands): swing levels where price turned before.</p>
+<p><b>Supply / demand</b> (red box above the last close, black box below it): 3 or more candle wick tips and body edges
+that line up within the <i>Connect</i> distance (x ATR). Close zones join into one box no taller than the <i>Box cap</i>.
+Labels count tips, bases, rejections, supports and visits.</p>
+<p><b>Textbook</b> (dotted blue / orange): a base of 1 to 6 small candles left by a strong move of 1.5 ATR or more
+(RBR, DBR, RBD, DBD).</p>
+<p>A <b>dashed</b> zone is one price broke through today (this week on the weekly chart) or is inside; a
+<b>blinking</b> one is a breakout. Labels are short: point at one for its full description.</p>
+<h5>Volume</h5>
+<p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
+up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
+<h5>Moving around</h5>
+<p>Drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens zoomed in 50%. Double-tap returns to
+the opening view; at the opening view it shows all candles. Zooming out on the price axis makes the chart shorter;
+<i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
+"""                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
+            ".lvtip h4 {font-size: 15px; margin: 0 0 6px; padding: 0} .lvtip h5 {font-size: 13.5px; margin: 10px 0 3px; padding: 0} "
+            ".lvtip p {margin: 0 0 6px; font-size: 13px} "
             ".lvsub {font-size: 1.375rem; font-weight: 700; margin: 0; white-space: nowrap} "
             ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem; padding-left: 1rem} "   # no empty space above the title (owner, 2026-12-20)
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
@@ -44,7 +54,7 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             "div[data-testid='stNumberInput'] > div:last-child {width: 120px; flex: 0 0 120px} "   # narrow number boxes, both labels show (owner, 2026-12-20)
             "div[data-testid='stNumberInput'] {display: flex; flex-direction: row; align-items: center; gap: 6px} "
             "div[data-testid='stNumberInput'] > label, div[data-testid='stNumberInput'] [data-testid='stWidgetLabel'] {margin: 0 0 0 8px; min-width: fit-content; white-space: nowrap}</style>"
-            "<div class='lvtitle'>Supply / demand levels<div class='lvtip'>%s</div></div>" % html.escape(ABOUT),
+            "<div class='lvtitle'>Supply / demand levels<div class='lvtip'>%s</div></div>" % ABOUT,
             unsafe_allow_html=True)            # title at half size; the long description shows when pointing at it (owner, 2026-12-20)
 
 
