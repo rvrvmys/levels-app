@@ -80,7 +80,7 @@ def test_pivots_are_the_scripts_own_also_with_tied_prices_and_gaps():
 def test_a_zone_broken_today_is_dashed_demand_or_supply():
     z = [{"low": 98.0, "high": 101.0, "wicks": 6, "tips": 4, "bases": 2, "ign": True}]
     b = wb.classify(z, 103.0, 100.0)[0]                      # supply zone the close went above today: demand now, drawn dashed red
-    assert b["side"] == "Demand" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]
+    assert b["side"] == "Supply" and b["broken"] and b["color"] == "#D32F2F" and "supply zone broken today" in b["label"]   # keeps its name today (owner, 2026-12-21)
     assert "broken this week" in wb.classify(z, 103.0, 100.0, "this week")[0]["label"]
     assert not wb.classify(z, 103.0, 102.0)[0]["broken"] and not wb.classify(z, 103.0)[0]["broken"]
 
@@ -185,7 +185,8 @@ def test_price_inside_a_zone_keeps_its_side_dashed():
     assert "price inside the supply zone" in up["label"] and "2 tips + 1 base)" in up["label"]
     down = wb.classify([z], 714.9, 720.0, closes=[725.0, 720.0, 714.9])[0]
     assert down["side"] == "Demand" and down["color"] == wb.DEMAND_COLOR and down["inside"]
-    assert wb.classify([z], 720.0, 712.0)[0]["side"] == "Demand"        # a close through it: flipped
+    assert wb.classify([z], 720.0, 712.0)[0]["side"] == "Supply"        # a close through it today: still supply, broken
+    assert wb.classify([z], 722.0, 720.0)[0]["side"] == "Demand"        # the next bar: flipped (owner, 2026-12-21)
 
 
 def test_points_face_the_price_bottoms_above_tops_below():

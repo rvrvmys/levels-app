@@ -293,7 +293,8 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
     """Below the last close: demand (black). Above it: supply (red). A zone the close is inside: see below.
     prev_close (the close before): a zone the last close broke through (up through a supply zone's top, or down through
     a demand zone's bottom) is "broken": drawn dashed in the colour it had, labelled, so the chart shows what an alert
-    called a supply zone breakout (owner, 2026-12-17: the zone had flipped to demand and looked missing). unit names
+    called a supply zone breakout (owner, 2026-12-17: the zone had flipped to demand and looked missing); it keeps its
+    name too, "Supply ... - supply zone broken today", until the next bar (owner, 2026-12-21). unit names
     the bar in the label: "today" on a daily chart, "this week" on a weekly one (prev_close is then last week's close).
     Price inside a zone (owner, 2026-12-18): it keeps the side it had before price came in (from below: supply, from
     above: demand), drawn dashed, until a close goes through it; closes (the chart's closes, oldest first) find the last
@@ -314,8 +315,8 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
         down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (now supply)
         broken = up or down
         color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
-        side = "Demand" if demand else "Supply"
-        note = f" - supply zone broken {unit}" if up else f" - demand zone broken {unit}" if down else ""
+        side = "Supply" if up else "Demand" if down else "Demand" if demand else "Supply"   # broken this bar: keeps its
+        note = f" - supply zone broken {unit}" if up else f" - demand zone broken {unit}" if down else ""   # name (owner, 2026-12-21)
         out.append(dict(b, side=side, color=color, broken=broken, breakout="up" if up else "down" if down else "",
                         label=f"{side} {b['low']:.2f}–{b['high']:.2f} "
                               f"({_connects(b, side)}{', ignition' if b['ign'] else ''}){note}"))
