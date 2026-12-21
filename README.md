@@ -11,6 +11,8 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 
 For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) candlestick charts. Zones are found only in
 the bars the chart shows (daily: the last year, weekly: the last two years); the extra history fetched is for the SMAs and ATR.
+Lines: EMA 9 (light green), SMA 21 (purple), SMA 50 (black), SMA 200 (light blue) and Supertrend(10, 4) (cyan while
+bullish, orange while bearish; TradingView's rule, the same as stdist), all on the full history.
 
 * **Support / resistance** (green / red bands): the swing zones from `spy_qqq_levels.py` (unchanged).
 * **Supply / demand** (black / red boxes, `zone_tools.supply_demand_zones`): 3 or more candle wick tips and body edges

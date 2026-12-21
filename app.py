@@ -89,7 +89,9 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
       setTimeout(function () { t.blur(); }, 50);    // drawn: the next ticker typed anywhere replaces this one
       return;
     }
-    if (tag === "input" || tag === "textarea" || tag === "select" || (t && t.isContentEditable)) return;
+    var typing = tag === "textarea" || tag === "select" || (t && t.isContentEditable) ||
+                 (tag === "input" && !/^(checkbox|radio|button|submit|range)$/i.test(t.type || ""));
+    if (typing) return;              // a box being typed in; after a checkbox click the keys still go to the ticker
     if (!/^[A-Za-z0-9.^-]$/.test(e.key)) return;
     var box = document.querySelector("input[aria-label='Ticker']");
     if (!box) return;
