@@ -31,6 +31,9 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
+            "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
+            "div[data-testid='stTextInput'] input {height: 30px; padding: 2px 8px} "
+            "div[data-testid='stButton'] button {min-height: 30px; height: 30px; padding: 0 10px} "   # ticker box and Show the same small height (owner, 2026-12-20)
             "div[data-testid='stNumberInput'] {display: flex; flex-direction: row; align-items: center; gap: 6px} "
             "div[data-testid='stNumberInput'] > label, div[data-testid='stNumberInput'] [data-testid='stWidgetLabel'] {margin: 0 0 0 8px; min-width: fit-content; white-space: nowrap}</style>"
             "<div class='lvtitle'>Supply / demand levels<div class='lvtip'>%s</div></div>" % html.escape(ABOUT),
@@ -60,7 +63,7 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     return shown, zones, sd_zones, smas, txt
 
 
-row = st.columns([1, 1.2, 1.7, 1.5, 1.1, 2, 2, 0.5], vertical_alignment="center")   # one line (owner, 2026-12-20)
+row = st.columns([0.6, 1.1, 1.7, 1.5, 1.1, 2, 2, 1.1], vertical_alignment="center")   # one line (owner, 2026-12-20)
 ticker = row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker").strip().upper()
 row[1].button("Show charts")                     # Enter in the box shows them too
 show_sr = row[2].checkbox("Support / resistance", value=True)   # which zone methods to draw, all on by default (owner, 2026-12-18)
