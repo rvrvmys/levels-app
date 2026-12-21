@@ -97,3 +97,13 @@ def test_daily_opens_zoomed_weekly_does_not():
     z = charts.zoom_range(x, full, weekly=False)
     assert z[0] == x[50] - pd.Timedelta(days=1) and z[1] == full[1]       # newest 50% shown, right side kept
     assert charts.zoom_range(x, full, weekly=True) == full
+
+
+def test_supertrend_flips_with_the_trend():
+    idx = pd.date_range("2026-01-01", periods=80, freq="B")
+    c = np.r_[np.linspace(100, 150, 40), np.linspace(150, 90, 40)]
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c}, index=idx)
+    st = charts.supertrend(df)
+    assert st["trend"].iloc[:10].isna().all()
+    assert st["trend"].iloc[35] == 1 and st["supertrend"].iloc[35] < c[35]        # bull: line under price
+    assert st["trend"].iloc[-1] == -1 and st["supertrend"].iloc[-1] > c[-1]       # bear: line over price

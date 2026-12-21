@@ -103,6 +103,40 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
     return xs, ys, cols, hov
 
 
+ST_PERIOD, ST_MULT = 10, 4.0                  # Supertrend(10, 4) (owner, 2026-12-21), the stdist rule (AutoTasks stdist/core.py)
+ST_BULL, ST_BEAR = "#00BCD4", "#FF6D00"      # cyan bull line, orange bear line
+
+
+def supertrend(df: pd.DataFrame, period: int = ST_PERIOD, multiplier: float = ST_MULT) -> pd.DataFrame:
+    """TradingView's Supertrend (ATR = RMA of the true range), as stdist's core.supertrend: columns supertrend and
+    trend (1 bull, -1 bear), NaN for the first `period` bars."""
+    high, low, close = df["High"].to_numpy(float), df["Low"].to_numpy(float), df["Close"].to_numpy(float)
+    pc = df["Close"].shift()
+    tr = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / period, adjust=False).mean().to_numpy()
+    hl2 = (high + low) / 2
+    n = len(close)
+    up, dn, trend, line = [0.0] * n, [0.0] * n, [1] * n, [float("nan")] * n
+    for i in range(n):
+        up[i], dn[i] = hl2[i] - multiplier * atr[i], hl2[i] + multiplier * atr[i]
+        if i == 0:
+            line[i] = up[i]
+            continue
+        if close[i - 1] > up[i - 1]:
+            up[i] = max(up[i], up[i - 1])
+        if close[i - 1] < dn[i - 1]:
+            dn[i] = min(dn[i], dn[i - 1])
+        trend[i] = trend[i - 1]
+        if trend[i] == -1 and close[i] > dn[i - 1]:
+            trend[i] = 1
+        elif trend[i] == 1 and close[i] < up[i - 1]:
+            trend[i] = -1
+        line[i] = up[i] if trend[i] == 1 else dn[i]
+    out = pd.DataFrame({"supertrend": line, "trend": trend}, index=df.index)
+    out.iloc[:period] = float("nan")
+    return out
+
+
 HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
 RIGHT_MARGIN = 12                             # the support / resistance labels sit inside their bands now (owner, 2026-12-20; was 95-210 px of labels)
 
@@ -177,6 +211,11 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=length if isinstance(length, str) else f"SMA({length})",   # "EMA(9)" comes by name
                                  line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
+    if "ST" in df.columns and df["ST"].notna().any():   # Supertrend(10, 4): cyan while bull, orange while bear (owner, 2026-12-21)
+        for side, col, name in ((1, ST_BULL, "Supertrend bull"), (-1, ST_BEAR, "Supertrend bear")):
+            y = df["ST"].where(df["STtrend"] == side)
+            fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
+                                     line=dict(color=col, width=1.6), hoverinfo="skip"))
     pad_days = 60 if weekly else 12
     end = x[-1] + pd.Timedelta(days=pad_days)
     for z in zones:

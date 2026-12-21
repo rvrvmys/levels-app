@@ -71,6 +71,8 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
              for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
     sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
                            "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
+    st_ = charts.supertrend(raw).reindex(shown.index)                      # on the full history (owner, 2026-12-21)
+    shown = shown.assign(ST=st_["supertrend"], STtrend=st_["trend"])
     smas = {"EMA(9)": raw["Close"].ewm(span=9, adjust=False).mean().reindex(shown.index)}   # EMA 9 too, daily and weekly (owner, 2026-12-21)
     smas.update({n: shown[f"SMA{n}"] for n in cfg["smas"]})
     txt = wb.txtbook_zones(raw, len(shown), keep_broken=True)      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
