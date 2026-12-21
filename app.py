@@ -34,6 +34,9 @@ st.caption("Support / resistance zones (green / red bands) with supply / demand 
            "a small green candle with a long upper wick is red); Dojis get no bar.")
 
 
+CHART_HEIGHT = 833                             # default chart height in px: 980 less 15% (owner, 2026-12-20)
+
+
 @st.cache_data(ttl=900, show_spinner=False)
 def load(ticker: str) -> dict:
     warnings.filterwarnings("ignore")
@@ -56,7 +59,7 @@ with st.form("f"):
     box, _ = st.columns([1, 6])                        # a small ticker field, not the whole page width (owner, 2026-12-18)
     ticker = box.text_input("Ticker", value="SPY", max_chars=10).strip().upper()
     st.form_submit_button("Show charts")
-c1, c2, c3, c4, c5, _ = st.columns([1.3, 1.3, 1.3, 1.3, 1.3, 1.5])   # which zone methods to draw, all on by default (owner, 2026-12-18)
+c1, c2, c3, c4, c5, c6 = st.columns([1.3, 1.3, 1.3, 1.3, 1.3, 1.5])   # which zone methods to draw, all on by default (owner, 2026-12-18)
 show_sr = c1.checkbox("Support / resistance", value=True)
 show_sd = c2.checkbox("Supply / demand", value=True)
 show_txt = c3.checkbox("Textbook zones", value=True)
@@ -65,6 +68,9 @@ connect_atr = c4.number_input("S/D connect within (x ATR)", min_value=0.001, max
 box_atr = c5.number_input("S/D box height cap (x ATR)", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05,
                           format="%.2f", help="Lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                               "into one box no taller than this.")      # this session only (owner, 2026-12-18)
+chart_h = c6.number_input("Chart height (px)", min_value=400, max_value=3000, value=CHART_HEIGHT, step=50,
+                          help="Height of each chart, price and volume panes together; a big mover's chart is taller by up to "
+                               "2.5x so its zones do not pile up.")   # owner, 2026-12-20: 15% below the old 980, configurable
 
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")
@@ -83,7 +89,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
-    height = int(980 * wb.height_factor(shown))            # 980 (was 820): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
+    height = int(chart_h * wb.height_factor(shown))        # the height box (default CHART_HEIGHT); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = (zones if show_sr else []), (sd_zones if show_sd else []), (txt if show_txt else [])
     page = charts.chart_html(shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
                              ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
