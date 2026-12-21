@@ -91,12 +91,6 @@ def test_short_zone_labels_with_full_label_on_hover():
     assert a.hoverlabel.font.size > a.font.size and fig.layout.hoverlabel.bgcolor == charts.HOVER_BG
 
 
-def test_label_margin_fits_longest_label():
-    assert charts.label_margin([]) == charts.LABEL_MARGIN
-    assert charts.label_margin(["Res 241.04–244.93"]) == charts.LABEL_MARGIN
-    assert charts.label_margin(["Res 1241.04–1244.93"]) == charts.LABEL_MARGIN + 11
-
-
 def test_daily_opens_zoomed_weekly_does_not():
     x = pd.date_range("2026-01-01", periods=100, freq="B")
     full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]

@@ -104,14 +104,7 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
 
 
 HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
-LABEL_MARGIN = 95                             # right margin for a 17-character support / resistance label (was 210 for the long ones, 115 before 2026-12-21)
-LABEL_CHAR_PX = 5.5                           # a label character's width (10 px font): longer labels (4-digit prices) widen the margin
-
-
-def label_margin(labels) -> int:
-    """Right margin that just fits the longest support / resistance label (owner, 2026-12-21: as little as possible)."""
-    longest = max((len(t) for t in labels), default=0)
-    return int(LABEL_MARGIN + max(0, longest - 17) * LABEL_CHAR_PX)
+RIGHT_MARGIN = 12                             # the support / resistance labels sit inside their bands now (owner, 2026-12-20; was 95-210 px of labels)
 
 
 def short_label(z: dict) -> str:
@@ -191,8 +184,9 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         col = GREEN if support else RED
         fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
                       fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
-        fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
-                           text=short_label(z), font=dict(size=10, color="#222"), align="left", **_full(z["label"]))
+        fig.add_annotation(x=0.003, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,   # inside the band, at the
+                           text=short_label(z), font=dict(size=10, color="#222"), align="left", bgcolor="rgba(255,255,255,0.6)",   # chart's left edge: no right
+                           **_full(z["label"]))                                                                                    # margin (owner, 2026-12-20)
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - p_bottom), 100)   # one label's height in price (the price pane shows span + 8%)
@@ -229,7 +223,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         pad = (zh - zl or zh * 0.02) * 0.05
         y_zoom = [zl - pad, zh + pad]
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=label_margin(short_label(z) for z in zones), t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=RIGHT_MARGIN, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=x_zoom,
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
