@@ -253,7 +253,7 @@ def zoom_range(x, x_full: list, weekly: bool) -> list:
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s, XF = %(xfull)s, XZ = %(xzoom)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XF = %(xfull)s, XZ = %(xzoom)s;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -326,6 +326,6 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     r = rg["y_full"]
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
-                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]),
+                    y0=json.dumps([float(r[0]), float(r[1])]),
                     xfull=json.dumps([day(t) for t in rg["x_full"]]), xzoom=json.dumps([day(t) for t in rg["x_zoom"]]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
