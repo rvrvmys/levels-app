@@ -104,7 +104,14 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
 
 
 HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
-LABEL_MARGIN = 115                            # right margin for the short support / resistance labels (was 210 for the long ones)
+LABEL_MARGIN = 95                             # right margin for a 17-character support / resistance label (was 210 for the long ones, 115 before 2026-12-21)
+LABEL_CHAR_PX = 5.5                           # a label character's width (10 px font): longer labels (4-digit prices) widen the margin
+
+
+def label_margin(labels) -> int:
+    """Right margin that just fits the longest support / resistance label (owner, 2026-12-21: as little as possible)."""
+    longest = max((len(t) for t in labels), default=0)
+    return int(LABEL_MARGIN + max(0, longest - 17) * LABEL_CHAR_PX)
 
 
 def short_label(z: dict) -> str:
@@ -214,7 +221,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=LABEL_MARGIN, t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=label_margin(short_label(z) for z in zones), t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -239,7 +246,7 @@ _JS = r"""
   var line = document.createElement("div"), vline = document.createElement("div"), tag = document.createElement("div");
   line.style.cssText = "position:absolute;height:0;border-top:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
   vline.style.cssText = "position:absolute;width:0;border-left:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
-  tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#111;color:#fff;font:12px/1.2 sans-serif;padding:3px 6px;border-radius:3px;white-space:nowrap";
+  tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#fff;color:#000;font:600 12px/1.2 sans-serif;padding:1px 2px;white-space:nowrap;text-align:right";   // the price on the price axis, plain black (owner, 2026-12-20)
   wrap.appendChild(line); wrap.appendChild(vline); wrap.appendChild(tag);
   function hide(){ line.style.display = vline.style.display = tag.style.display = "none"; }
   gd.addEventListener("mousemove", function(e){
@@ -249,10 +256,10 @@ _JS = r"""
     var ya = fl.yaxis, y2 = fl.yaxis2, txt;                      // the price pane, or the volume pane under it
     if (y2 && y2.visible && y > ya._offset + ya._length && y < y2._offset) { hide(); return; }   // the gap between the panes
     if (y2 && y2.visible && y >= y2._offset) {
-      var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x relative volume";
+      var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x";
     } else {
       var rg = ya.range, price = rg[1] - (y - ya._offset) / ya._length * (rg[1] - rg[0]);
-      txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
+      txt = price.toFixed(2);
     }
     var vx = x;                                                   // the vertical line jumps to the nearest candle
     try {
@@ -260,12 +267,12 @@ _JS = r"""
       while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (T[mid] <= ms) lo = mid; else hi = mid; }
       var k = Math.abs(T[lo] - ms) <= Math.abs(T[hi] - ms) ? lo : hi;
       var px = fl.xaxis._offset + fl.xaxis.d2p(T[k]);
-      if (isFinite(px)) { vx = px; txt += "  " + new Date(T[k]).toISOString().slice(0, 10); }
+      if (isFinite(px)) { vx = px; }
     } catch (err) {}
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
+    tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
   var busy = false;
