@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import zone_tools as wb
 
-SMA_COLORS = {21: "#1F5BD8", 50: "#6a1b9a", 200: "#FF8C00"}
+SMA_COLORS = {"EMA(9)": "#81C784", 21: "#1F5BD8", 50: "#6a1b9a", 200: "#FF8C00"}   # EMA 9: light green, lighter than the up candles (owner, 2026-12-21)
 GREEN, RED = "#2E9E4F", "#E04646"
 UP, DOWN = "#26A69A", "#EF5350"
 
@@ -175,7 +175,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                          hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE),
                          showlegend=False))
     for length, s in smas.items():
-        fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
+        fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=length if isinstance(length, str) else f"SMA({length})",   # "EMA(9)" comes by name
                                  line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
     pad_days = 60 if weekly else 12
     end = x[-1] + pd.Timedelta(days=pad_days)
