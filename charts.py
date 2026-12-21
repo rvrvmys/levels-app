@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import zone_tools as wb
 
-SMA_COLORS = {"EMA(9)": "#81C784", 21: "#1F5BD8", 50: "#6a1b9a", 200: "#FF8C00"}   # EMA 9: light green, lighter than the up candles (owner, 2026-12-21)
+SMA_COLORS = {"EMA(9)": "#81C784", 21: "#7B1FA2", 50: "#1F5BD8", 200: "#64B5F6"}   # EMA 9 light green; 21 purple, 50 blue (was 21's), 200 light blue (owner, 2026-12-21)
 GREEN, RED = "#2E9E4F", "#E04646"
 UP, DOWN = "#26A69A", "#EF5350"
 
