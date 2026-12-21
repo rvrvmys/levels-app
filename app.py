@@ -75,9 +75,7 @@ box_atr = row[6].number_input("Box cap", min_value=0.05, max_value=3.0, value=fl
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
 
-st.markdown("<style>@keyframes noteblink {0%, 100% {opacity: 1} 50% {opacity: 0.15}} "
-            ".blinknote {color: #000; font-weight: 400; animation: noteblink 1.2s ease-in-out infinite}</style>"
-            "<div class='blinknote'>A blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
+st.markdown("<div style='color: #000; font-size: 0.85rem'><b>Note:</b> a blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
             "broken down, today on the daily chart, this week on the weekly chart.</div>",
             unsafe_allow_html=True)                    # owner, 2026-12-19; under the input row (owner, 2026-12-20)
 
