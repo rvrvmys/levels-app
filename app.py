@@ -90,13 +90,16 @@ except Exception as exc:
     st.stop()
 
 for tf, cfg in lv.TIMEFRAMES.items():
-    st.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # half the title's size (owner, 2026-12-20)
+    head, hbox, _ = st.columns([1.2, 1.6, 9], vertical_alignment="center")
+    head.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
+    pct = hbox.number_input("Height %", min_value=30, max_value=300, value=100, step=10, key=f"h_{tf}",
+                            help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:
         shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr)
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
-    height = int(784 * wb.height_factor(shown))            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
+    height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = (zones if show_sr else []), (sd_zones if show_sd else []), (txt if show_txt else [])
     page = charts.chart_html(shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
                              ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
