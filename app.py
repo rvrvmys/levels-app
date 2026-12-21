@@ -31,7 +31,7 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
-            ".lvsub {font-size: 0.6875rem; font-weight: 700; margin: 2px 0 0} "
+            ".lvsub {font-size: 1.375rem; font-weight: 700; margin: 0} "
             ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem} "   # no empty space above the title (owner, 2026-12-20)
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
@@ -75,7 +75,7 @@ box_atr = row[6].number_input("Box cap", min_value=0.05, max_value=3.0, value=fl
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
 
-st.markdown("<div style='color: #000; font-size: 0.85rem'><b>Note:</b> a blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
+st.markdown("<div style='color: #000; font-size: 0.85rem; margin: -0.7rem 0 -0.5rem'><b>Note:</b> a blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
             "broken down, today on the daily chart, this week on the weekly chart.</div>",
             unsafe_allow_html=True)                    # owner, 2026-12-19; under the input row (owner, 2026-12-20)
 
