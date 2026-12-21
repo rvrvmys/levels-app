@@ -247,6 +247,22 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = (s.l + s.w + 2) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // price tag in the empty right margin, off the candles (owner, 2026-12-20)
   });
   gd.addEventListener("mouseleave", hide);
+  // Two-finger scroll / pinch on an axis (owner, 2026-12-20): over the date axis (under the charts) it stretches or
+  // squeezes the dates, over the price axis (left) the prices; over the chart Plotly's own scroll zoom works as before.
+  gd.addEventListener("wheel", function(e){
+    var fl = gd._fullLayout; if (!fl || !fl._size) return;
+    var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
+    var onX = y > s.t + s.h && x >= s.l && x <= s.l + s.w, onY = x < s.l && y >= fl.yaxis._offset && y <= fl.yaxis._offset + fl.yaxis._length;
+    if (!onX && !onY) return;
+    e.preventDefault(); e.stopPropagation();
+    var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    var f = Math.exp(Math.max(-1, Math.min(1, d * (e.ctrlKey ? 0.01 : 0.002))));      // > 1 zooms out, < 1 in; pinch is finer
+    var ax = onX ? fl.xaxis : fl.yaxis, rg = ax.range.map(ax.r2l);
+    var c = onX ? ax.p2l(x - ax._offset) : ax.p2l(y - ax._offset);                    // zoom about the pointer
+    var nr = [c + (rg[0] - c) * f, c + (rg[1] - c) * f].map(ax.l2r), upd = {};
+    upd[(onX ? "xaxis" : "yaxis") + ".range"] = nr;
+    Plotly.relayout(gd, upd);
+  }, {capture: true, passive: false});
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   gd.on("plotly_relayout", function(ev){
