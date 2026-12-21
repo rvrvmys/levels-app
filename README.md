@@ -27,7 +27,7 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   the last close broke above, or a demand zone it broke below (today on daily, this week on weekly; supply / demand and
   textbook), blinks, box or line (`charts.BLINK_CSS`).
 
-Zone labels are short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price inside); point at one for its full label (owner, 2026-12-20). Hover boxes are light yellow. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 40% (newest candles; double-click or double-tap shows all, again zooms back), weekly double-click resets; dashed horizontal and
+Zone labels are short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price inside); point at one for its full label (owner, 2026-12-20). Hover boxes are light yellow. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 50% (newest candles; double-click or double-tap shows all, again zooms back), weekly double-click resets; dashed horizontal and
 vertical lines follow the mouse with the price. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a
