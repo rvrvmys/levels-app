@@ -103,6 +103,28 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
     return xs, ys, cols, hov
 
 
+HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
+LABEL_MARGIN = 115                            # right margin for the short support / resistance labels (was 210 for the long ones)
+
+
+def short_label(z: dict) -> str:
+    """A zone's short label on the chart (owner, 2026-12-20: the long ones wasted the right side); the full label shows
+    when the pointer is on it. 'Res 241.04–244.93', 'Supply 170.14–171.61', 'Txt supply DBD 199.81–208.81'; a zone broken
+    today / this week or with price inside gets a '*'."""
+    rng = f"{z['low']:.2f}–{z['high']:.2f}"
+    if "type" in z:                                                   # support / resistance (spy_qqq_levels)
+        return f"{'Sup' if z['type'] == 'Support' else 'Res'} {rng}"
+    star = "*" if z.get("breakout") or z.get("inside") or z.get("broken") else ""
+    if "pattern" in z:                                                # textbook (zone_tools.txtbook_zones)
+        return f"Txt {z['kind']} {z['pattern']} {rng}{star}"
+    return f"{z.get('side', 'Zone')} {rng}{star}"                     # supply / demand (zone_tools.classify)
+
+
+def _full(label: str) -> dict:
+    """The annotation's hover: the full label, a little bigger, on light yellow."""
+    return dict(hovertext=label, hoverlabel=dict(bgcolor=HOVER_BG, bordercolor=HOVER_EDGE, font=dict(size=13, color="#222")))
+
+
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
 
 
@@ -143,12 +165,14 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
                                  text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
+                                 hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE),
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
     vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only (lighter shade: 45% opacity)
     has_vol = "Volume" in df and float(df["Volume"].fillna(0).sum()) > 0
     v_top, p_bottom = vol_pane(height, has_vol)
     fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, marker_opacity=0.45, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
+                         hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE),
                          showlegend=False))
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
@@ -161,7 +185,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
                       fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
         fig.add_annotation(x=1.0, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,
-                           text=z["label"], font=dict(size=10, color="#222"), align="left")
+                           text=short_label(z), font=dict(size=10, color="#222"), align="left", **_full(z["label"]))
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     span = (hi - lo) or max(hi, 1.0) * 0.1
     label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - p_bottom), 100)   # one label's height in price (the price pane shows span + 8%)
@@ -181,16 +205,16 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             y, anchor = hl["high"], "bottom"
         taken.append((y, y + label_h))
         fig.add_annotation(x=end, xref="x", xanchor="right", y=y, yref="y", yanchor=anchor, showarrow=False,
-                           text=hl["label"], font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)")
+                           text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
     spots = txt_label_spots(taken, txt_zones or [], label_h)
     for tz, (ty, tanchor) in zip(txt_zones or [], spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
                                                                 dash="dash" if tz.get("inside") or tz.get("breakout") else "dot"))   # dashed: price inside / broken
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
-                           text=tz["label"], font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)")
+                           text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=210, t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=LABEL_MARGIN, t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -200,7 +224,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
-        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12), bargap=0.25,
+        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
     return fig
 

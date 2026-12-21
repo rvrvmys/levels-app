@@ -74,3 +74,18 @@ def test_volume_pane_fixed_height_and_none_without_volume():
     df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": 0.0}, index=idx)
     fig = charts.build_figure(df, "T", [], [], {}, False, 980)
     assert fig.layout.yaxis.domain[0] == 0 and fig.layout.yaxis2.visible is False and fig.layout.xaxis.anchor == "y"
+
+
+def test_short_zone_labels_with_full_label_on_hover():
+    """Owner, 2026-12-20: short labels on the chart (the long ones wasted the right side), the full one in a light
+    yellow hover, a little bigger."""
+    assert charts.short_label(dict(type="Resistance", low=241.04, high=244.93)) == "Res 241.04–244.93"
+    assert charts.short_label(dict(side="Demand", low=1, high=2, broken=True, breakout="")) == "Demand 1.00–2.00*"
+    assert charts.short_label(dict(kind="supply", pattern="DBD", low=1, high=2, breakout="")) == "Txt supply DBD 1.00–2.00"
+    idx = pd.bdate_range("2025-01-01", periods=30)
+    df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": 1e6}, index=idx)
+    z = [dict(type="Support", low=9.0, high=9.5, label="Support 9.00–9.50 (3x)")]
+    fig = charts.build_figure(df, "T", z, [], {}, False, 980)
+    a = fig.layout.annotations[0]
+    assert a.text == "Sup 9.00–9.50" and a.hovertext == "Support 9.00–9.50 (3x)" and a.hoverlabel.bgcolor == charts.HOVER_BG
+    assert a.hoverlabel.font.size > a.font.size and fig.layout.hoverlabel.bgcolor == charts.HOVER_BG
