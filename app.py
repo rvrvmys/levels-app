@@ -22,7 +22,7 @@ ABOUT = ("Support / resistance zones (green / red bands) with supply / demand zo
            "candle tops), ignition candles (1.5 ATR range on 1.5x volume) included; one on its own is a zone too. Zones close together "
            "join into one box (lines within 0.1 ATR, boxes within 0.05 ATR), no taller than the Box cap. Price inside a zone keeps the colour it had (dashed). A long upper wick (a quarter of the candle or more) above the price, or a long lower wick below it, connects by its tip too, and the weekly chart connects within 2.5x the connect box. Labels also count rejections (upper wicks, a quarter of the candle or more, that reached a supply zone and closed below it), supports (lower wicks that dipped into a demand zone and closed above) and visits (separate times price came into the zone). Dotted blue / orange boxes are textbook zones: the 1 to 6 small "
            "candles (the base) a big candle (1.5 ATR or more), or 2-3 strong candles of one colour moving 1.5 ATR together, left from, body to wick, fresh or tested once, nearest 3 a side. Black box = below the last close (demand), "
-           "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Zone labels are short; point at one for its full description. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 25% (double-click or double-tap shows all candles, again zooms back), double-click resets the weekly; dashed "
+           "red box = above it (supply). A dashed box is a zone the last close broke through today, or this week on the weekly chart (a supply zone it went above is now demand). Zone labels are short; point at one for its full description. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 40% (double-click or double-tap shows all candles, again zooms back), double-click resets the weekly; dashed "
            "horizontal and vertical lines follow your mouse, with the price on the left axis. Hovering a candle "
            "also shows its relative volume: its volume over the 20-day average (daily) or 20-week average (weekly). Bars under the price: candles at 1.0x their average volume or more, as tall as that "
            "multiple; green for an up day, red for a down day, except a reversal wick flips it (a red candle with a long lower wick is green, "
@@ -31,18 +31,18 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
+            ".lvsub {font-size: 0.6875rem; font-weight: 700; margin: 2px 0 0} "
+            ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem} "   # no empty space above the title (owner, 2026-12-20)
+            "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
+            "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
             "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
             "div[data-testid='stTextInput'] input {height: 30px; padding: 2px 8px} "
             "div[data-testid='stButton'] button {min-height: 30px; height: 30px; padding: 0 10px} "   # ticker box and Show the same small height (owner, 2026-12-20)
+            "div[data-testid='stNumberInput'] > div:last-child {width: 120px; flex: 0 0 120px} "   # narrow number boxes, both labels show (owner, 2026-12-20)
             "div[data-testid='stNumberInput'] {display: flex; flex-direction: row; align-items: center; gap: 6px} "
             "div[data-testid='stNumberInput'] > label, div[data-testid='stNumberInput'] [data-testid='stWidgetLabel'] {margin: 0 0 0 8px; min-width: fit-content; white-space: nowrap}</style>"
             "<div class='lvtitle'>Supply / demand levels<div class='lvtip'>%s</div></div>" % html.escape(ABOUT),
             unsafe_allow_html=True)            # title at half size; the long description shows when pointing at it (owner, 2026-12-20)
-st.markdown("<style>@keyframes noteblink {0%, 100% {opacity: 1} 50% {opacity: 0.15}} "
-            ".blinknote {color: #000; font-weight: 600; animation: noteblink 1.2s ease-in-out infinite}</style>"
-            "<div class='blinknote'>A blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
-            "broken down, today on the daily chart, this week on the weekly chart.</div>",
-            unsafe_allow_html=True)                    # owner, 2026-12-19
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -75,6 +75,12 @@ box_atr = row[6].number_input("Box cap", min_value=0.05, max_value=3.0, value=fl
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
 
+st.markdown("<style>@keyframes noteblink {0%, 100% {opacity: 1} 50% {opacity: 0.15}} "
+            ".blinknote {color: #000; font-weight: 400; animation: noteblink 1.2s ease-in-out infinite}</style>"
+            "<div class='blinknote'>A blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
+            "broken down, today on the daily chart, this week on the weekly chart.</div>",
+            unsafe_allow_html=True)                    # owner, 2026-12-19; under the input row (owner, 2026-12-20)
+
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")
     st.stop()
@@ -86,7 +92,7 @@ except Exception as exc:
     st.stop()
 
 for tf, cfg in lv.TIMEFRAMES.items():
-    st.header(f"{tf} ({'1 year' if tf == 'Daily' else '2 years'})")
+    st.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # half the title's size (owner, 2026-12-20)
     try:
         shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr)
     except Exception as exc:                   # a new listing with too little history, say

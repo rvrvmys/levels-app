@@ -245,11 +245,11 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     return fig
 
 
-DAILY_ZOOM = 0.25                             # the daily chart opens zoomed in on x by 25%: the oldest candles are off the left (owner, 2026-12-20)
+DAILY_ZOOM = 0.40                             # the daily chart opens zoomed in on x by 40% (was 25%): the oldest candles are off the left (owner, 2026-12-20)
 
 
 def zoom_range(x, x_full: list, weekly: bool) -> list:
-    """The x range the chart opens with: daily = the newest 75% of the candles (right side all shown), weekly = all."""
+    """The x range the chart opens with: daily = the newest 60% of the candles (right side all shown), weekly = all."""
     if weekly or len(x) < 8:
         return x_full
     first = x[int(len(x) * DAILY_ZOOM)]

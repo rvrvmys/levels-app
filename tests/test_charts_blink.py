@@ -101,5 +101,5 @@ def test_daily_opens_zoomed_weekly_does_not():
     x = pd.date_range("2026-01-01", periods=100, freq="B")
     full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
     z = charts.zoom_range(x, full, weekly=False)
-    assert z[0] == x[25] - pd.Timedelta(days=1) and z[1] == full[1]       # newest 75% shown, right side kept
+    assert z[0] == x[40] - pd.Timedelta(days=1) and z[1] == full[1]       # newest 60% shown, right side kept
     assert charts.zoom_range(x, full, weekly=True) == full
