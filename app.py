@@ -96,6 +96,14 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
     box.focus(); box.select();       // the key lands in the box and replaces the old ticker
     e.stopPropagation();             // not Streamlit's own one-key shortcuts (R reruns)
   }, true);
+  // Streamlit Cloud shows the app inside a frame, and a click on a chart does not move the keyboard there (Plotly keeps
+  // the mouse-down to itself): any press on the page takes the keyboard into the app, and so does opening it.
+  document.addEventListener("pointerdown", function (e) {
+    if (!document.hasFocus()) window.focus();
+    var a = document.activeElement, t = e.target;
+    if (a && a.getAttribute && a.getAttribute("aria-label") === "Ticker" && t !== a) a.blur();   // a click elsewhere
+  }, true);
+  try { window.focus(); } catch (err) {}
 })();</script>"""
 
 
