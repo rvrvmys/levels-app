@@ -52,7 +52,7 @@ def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
     return out
 
 
-VOL_PANE_PX, VOL_GAP_PX = 130, 30             # the volume pane's height and the gap above it, in pixels (a taller chart for a big
+VOL_PANE_PX, VOL_GAP_PX = 130, 8              # the volume pane's height and the gap above it, in pixels (a taller chart for a big
 #                                               mover grows the price pane, not the volume bars)
 
 
