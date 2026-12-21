@@ -32,7 +32,8 @@ Labels count tips, bases, rejections, supports and visits.</p>
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens zoomed in 50%. Double-tap returns to
-the opening view; at the opening view it shows all candles. Zooming out on the price axis makes the chart shorter;
+the opening view; at the opening view it shows all candles. Type a ticker anywhere on the page and press Enter to
+chart it. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
@@ -79,6 +80,25 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     return shown, zones, sd_zones, smas, txt
 
 
+KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Enter draws it (owner, 2026-12-21)
+  if (window.__lvKeys) return; window.__lvKeys = 1;
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    var t = e.target, tag = ((t && t.tagName) || "").toLowerCase();
+    if (e.key === "Enter" && t && t.getAttribute && t.getAttribute("aria-label") === "Ticker") {
+      setTimeout(function () { t.blur(); }, 50);    // drawn: the next ticker typed anywhere replaces this one
+      return;
+    }
+    if (tag === "input" || tag === "textarea" || tag === "select" || (t && t.isContentEditable)) return;
+    if (!/^[A-Za-z0-9.^-]$/.test(e.key)) return;
+    var box = document.querySelector("input[aria-label='Ticker']");
+    if (!box) return;
+    box.focus(); box.select();       // the key lands in the box and replaces the old ticker
+    e.stopPropagation();             // not Streamlit's own one-key shortcuts (R reruns)
+  }, true);
+})();</script>"""
+
+
 row = st.container(key="toprow").columns(8, vertical_alignment="center")   # one line, each part as wide as it needs (owner, 2026-12-20)
 ticker = row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker").strip().upper()
 row[1].button("Show charts")                     # Enter in the box shows them too
@@ -90,6 +110,10 @@ connect_atr = row[5].number_input("Connect", min_value=0.001, max_value=3.0, val
 box_atr = row[6].number_input("Box cap", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05, format="%.2f",
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
+try:
+    row[7].html(KEYS_JS, unsafe_allow_javascript=True)   # in the input row's spare column: no extra space
+except TypeError:                                       # an older Streamlit: the box still works as before
+    pass
 
 st.markdown("<div style='color: #000; font-size: 0.85rem; margin: -0.7rem 0 -0.5rem'><b>Note:</b> a blinking box or line is a zone breakout: a supply zone broken up or a demand zone "
             "broken down, today on the daily chart, this week on the weekly chart.</div>",
