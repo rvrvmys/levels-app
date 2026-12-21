@@ -231,7 +231,7 @@ _JS = r"""
       var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x relative volume";
     } else {
       var rg = ya.range, price = rg[1] - (y - ya._offset) / ya._length * (rg[1] - rg[0]);
-      txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
+      var pc = (price / LAST - 1) * 100; txt = price.toFixed(2) + " (" + (pc >= 0 ? "+" : "") + pc.toFixed(1) + "%%)";   // short: fits the right margin
     }
     var vx = x;                                                   // the vertical line jumps to the nearest candle
     try {
@@ -239,12 +239,12 @@ _JS = r"""
       while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (T[mid] <= ms) lo = mid; else hi = mid; }
       var k = Math.abs(T[lo] - ms) <= Math.abs(T[hi] - ms) ? lo : hi;
       var px = fl.xaxis._offset + fl.xaxis.d2p(T[k]);
-      if (isFinite(px)) { vx = px; txt += "  " + new Date(T[k]).toISOString().slice(0, 10); }
+      if (isFinite(px)) { vx = px; txt += " " + new Date(T[k]).toISOString().slice(0, 10); }
     } catch (err) {}
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = (s.l + 2) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";   // price tag at the chart's left edge (owner, 2026-12-20)
+    tag.textContent = txt; tag.style.left = (s.l + s.w + 2) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // price tag in the empty right margin, off the candles (owner, 2026-12-20)
   });
   gd.addEventListener("mouseleave", hide);
   var busy = false;
