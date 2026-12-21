@@ -211,7 +211,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s, X0 = %(x0)s;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -249,6 +249,11 @@ _JS = r"""
   gd.addEventListener("mouseleave", hide);
   // Two-finger scroll / pinch on an axis (owner, 2026-12-20): over the date axis (under the charts) it stretches or
   // squeezes the dates, over the price axis (left) the prices; over the chart Plotly's own scroll zoom works as before.
+  // A quick double tap / double click anywhere on the chart, axes and volume pane included, puts both axes back to
+  // the default view (owner, 2026-12-20); after Plotly's own double-click handling, which resets one axis on an axis.
+  gd.addEventListener("dblclick", function(){
+    setTimeout(function(){ busy = true; Plotly.relayout(gd, {"xaxis.range": X0, "yaxis.range": Y0}).then(done, done); }, 350);
+  });
   gd.addEventListener("wheel", function(e){
     var fl = gd._fullLayout; if (!fl || !fl._size) return;
     var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
@@ -273,6 +278,9 @@ _JS = r"""
     var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
     if (xr[0] === undefined) return;
     var a = ts(xr[0]), b = ts(xr[1]), lo = Infinity, hi = -Infinity;
+    if (Math.abs(a - ts(X0[0])) < 864e5 && Math.abs(b - ts(X0[1])) < 864e5) {      // back at the default dates (a double tap
+      busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(done, done); return;  // on the date axis or volume pane): default prices
+    }
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
     if (!isFinite(lo)) return;
     var pad = (hi - lo || hi * 0.02) * 0.05;
@@ -292,5 +300,6 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     r = fig.layout.yaxis.range
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
-                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]))
+                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]),
+                    x0=json.dumps([str(v) for v in fig.layout.xaxis.range]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
