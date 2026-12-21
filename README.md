@@ -34,7 +34,8 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   resistance, Supply / demand, Textbook), then **Connect** and **Box cap** (supply / demand settings in ATRs, this session
   only; the ? explains each). Under it a plain **Note:** that a blinking box or line is a zone breakout. Daily and Weekly
   headings are the title's size, each with a **Height %** box (30-300, step 10): that chart redraws at that % of its
-  normal height, the page with it (no scroll bar inside the chart); a new ticker starts again at 100; the page has only a small left padding so the charts get the width.
+  normal height and the page reflows (the charts are drawn into the page itself, `charts.chart_div` via
+  `st.html(..., unsafe_allow_javascript=True)`, no frame, so never a scroll bar inside a chart); a new ticker starts again at 100; the page has only a small left padding so the charts get the width.
 * **Labels:** short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price
   inside); point at one for its full label on light yellow. Support / resistance labels sit inside their bands at the
   chart's left edge, supply / demand labels at the right end of their boxes, textbook labels under (or over) their box's
@@ -42,8 +43,8 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
 * **Mouse:** dashed horizontal and vertical lines follow it (the vertical one snaps to the nearest candle); the price
   shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens zoomed in 50% (the newest
-  half of the candles, right side always shown; `charts.DAILY_ZOOM`); double-click or double-tap shows all candles, and
-  again goes back to the 50% zoom. The weekly chart opens with all candles (double-tap shows all). The price axis
+  half of the candles, right side always shown; `charts.DAILY_ZOOM`); double-click or double-tap from any other view goes back to the
+  opening view (its height, the 50% zoom); at the opening view it shows all candles; again goes back, and so on. The weekly chart opens with all candles (double-tap shows all). The price axis
   re-fits the candles in view. Zooming out never adds empty space: dates stop at the first / last candle; zooming the price
   axis out makes the chart itself shorter (price pane down to 160 px, the frame on the page with it; volume pane unchanged),
   zooming back in makes it taller again up to its normal height, then zooms in as usual; double-tap to all candles restores

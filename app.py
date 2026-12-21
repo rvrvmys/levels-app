@@ -104,13 +104,14 @@ for tf, cfg in lv.TIMEFRAMES.items():
         continue
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = (zones if show_sr else []), (sd_zones if show_sd else []), (txt if show_txt else [])
-    page = charts.chart_html(shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
-                             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
-                             zones, sd_zones, smas, tf == "Weekly", height, txt_zones=txt)
-    if hasattr(st, "iframe"):                  # components.html is removed in current Streamlit
-        st.iframe(page, height=height + 10)
-    else:
-        components.html(page, height=height + 10)
+    args = (shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
+            ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
+            zones, sd_zones, smas, tf == "Weekly", height)
+    try:                                       # the chart drawn into the page itself, no frame: no scroll bar inside it,
+        st.html(charts.chart_div(*args, txt_zones=txt), unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
+    except TypeError:                          # an older Streamlit without JavaScript in st.html: the framed chart
+        st.iframe(charts.chart_html(*args, txt_zones=txt), height=height + 10) if hasattr(st, "iframe") else \
+            components.html(charts.chart_html(*args, txt_zones=txt), height=height + 10)
     with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
         st.write("**Supply / demand zones**", [b["label"] for b in sd_zones])

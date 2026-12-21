@@ -289,11 +289,20 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
-  // double tap / double click: all candles, and again: back to the opening zoom (newest candles, right side all shown)
+  // double tap / double click (owner, 2026-12-21): anything else -> the view the chart opened with (its height, the
+  // daily 50%% zoom, prices fitted); at that view -> all candles (x expanded); again -> the opening view, and so on
+  function fitY(a, b){
+    var lo = Infinity, hi = -Infinity;
+    for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
+    if (!isFinite(lo)) return Y0.slice();
+    var pad = (hi - lo || hi * 0.02) * 0.05; return [lo - pad, hi + pad];
+  }
   gd.on("plotly_doubleclick", function(){
-    var cur = gd._fullLayout.xaxis.range, all = ts(cur[0]) <= ts(XF[0]) + 864e5 && ts(cur[1]) >= ts(XF[1]) - 864e5;
-    if (all && XZ[0] !== XF[0]) Plotly.relayout(gd, {"xaxis.range": XZ.slice()});        // the y re-fit below follows
-    else { busy = true; Plotly.relayout(gd, Object.assign(paneHeight(LP0), {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()})).then(done, done); }
+    var fl = gd._fullLayout, cur = fl.xaxis.range, near = function(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; };
+    var atStart = near(cur[0], XZ[0]) && near(cur[1], XZ[1]) && Math.abs(fl.yaxis._length - LP0) < 2;
+    var upd = atStart && XZ[0] !== XF[0] ? {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()}
+                                         : Object.assign(paneHeight(LP0), {"xaxis.range": XZ.slice(), "yaxis.range": fitY(ts(XZ[0]), ts(XZ[1]))});
+    busy = true; Plotly.relayout(gd, upd).then(done, done);
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
   // frame on the page with it; double tap / all candles brings the full height back.
@@ -304,7 +313,7 @@ _JS = r"""
     if (vis && gap < 0) gap = ya._offset - y2._offset - y2._length;     // the volume pane is under the price pane
     var plot = Lp + vol + gap, H = Math.round(plot + M.t + M.b), out = {"height": H};
     if (vis) { out["yaxis2.domain"] = [0, vol / plot]; out["yaxis.domain"] = [(vol + gap) / plot, 1]; }
-    try { if (window.frameElement) window.frameElement.style.height = (H + 10) + "px"; } catch (e) {}
+    gd.style.height = H + "px"; wrap.style.height = H + "px";      // the page reflows around the chart (no frame, owner 2026-12-21)
     return out;
   }
   var busy = false;
@@ -360,3 +369,27 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     xfull=json.dumps([day(t) for t in rg["x_full"]]), xzoom=json.dumps([day(t) for t in rg["x_zoom"]]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
+
+
+def chart_div(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
+              weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, lib_url: str | None = None) -> str:
+    """The chart as a piece of the page itself, no frame (owner, 2026-12-21: no scroll bar inside the chart, the page
+    redraws): for st.html(..., unsafe_allow_javascript=True). plotly.js loads once from its CDN (lib_url: another copy,
+    for tests); every chart on the page waits for it."""
+    import re
+    from plotly.offline import get_plotlyjs_version
+    page = chart_html(df, title, zones, sd_zones, smas, weekly, height, inline_js=False, txt_zones=txt_zones)
+    body = page.split("<body style='margin:0'>", 1)[1].rsplit("</body>", 1)[0]
+    scripts = [m.group(2) for m in re.finditer(r"<script([^>]*)>(.*?)</script>", body, re.S) if "src=" not in m.group(1)]
+    markup = re.sub(r"<script[^>]*>.*?</script>", "", body, flags=re.S)
+    run = "\n".join(scripts)
+    cdn = lib_url or f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
+    loader = ("(function(){ function run(){ " + run + " }\n"
+              "  if (window.Plotly) { run(); return; }\n"
+              "  var q = window.__lvPlotlyWait = window.__lvPlotlyWait || []; q.push(run);\n"
+              "  if (document.getElementById('lv-plotly-js')) return;\n"
+              "  var s = document.createElement('script'); s.id = 'lv-plotly-js'; s.src = " + json.dumps(cdn) + ";\n"
+              "  s.onload = function(){ (window.__lvPlotlyWait || []).splice(0).forEach(function(f){ f(); }); };\n"
+              "  document.head.appendChild(s); })();")
+    return (f"<style>{BLINK_CSS}</style><div style='position:relative'>{markup}</div>"
+            f"<script>{loader}</script>")
