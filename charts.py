@@ -52,7 +52,7 @@ def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
     return out
 
 
-VOL_PANE_PX, VOL_GAP_PX = 130, 30             # the volume pane's height and the gap above it, in pixels (a taller chart for a big
+VOL_PANE_PX, VOL_GAP_PX = 130, 8              # the volume pane's height and the gap above it, in pixels (a taller chart for a big
 #                                               mover grows the price pane, not the volume bars)
 
 
@@ -103,6 +103,7 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
     return xs, ys, cols, hov
 
 
+HOVER_BG = "#FFF9C4"                          # hover boxes: light yellow, dark text (owner, 2026-12-20)
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
 
 
@@ -143,12 +144,14 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
                                  text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
+                                 hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"),
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
     vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only (lighter shade: 45% opacity)
     has_vol = "Volume" in df and float(df["Volume"].fillna(0).sum()) > 0
     v_top, p_bottom = vol_pane(height, has_vol)
     fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, marker_opacity=0.45, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
+                         hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"),
                          showlegend=False))
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
@@ -200,7 +203,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
-        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12), bargap=0.25,
+        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"), bargap=0.25,
     )
     return fig
 
