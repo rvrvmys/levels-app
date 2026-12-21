@@ -297,18 +297,34 @@ _JS = r"""
   });
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
+  // After any zoom or pan: never show empty dates past the first / last candle, nor empty prices past the candles in view
+  // (owner, 2026-12-21: zooming out shrinks the candles instead of adding empty range). Zooming IN on either axis is kept.
   gd.on("plotly_relayout", function(ev){
     if (busy) return;
     var keys = Object.keys(ev);
-    if (keys.some(function(k){ return k.indexOf("yaxis") === 0; })) return;     // a manual y zoom is kept
-    if (ev["xaxis.autorange"] || ev["autosize"]) { busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(done, done); return; }
-    var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
-    if (xr[0] === undefined) return;
-    var a = ts(xr[0]), b = ts(xr[1]), lo = Infinity, hi = -Infinity;
+    if (!keys.some(function(k){ return k.indexOf("xaxis") === 0 || k.indexOf("yaxis") === 0 || k === "autosize"; })) return;
+    var fl = gd._fullLayout, xr = fl.xaxis.range, upd = {};
+    var a = ts(xr[0]), b = ts(xr[1]), f0 = ts(XF[0]), f1 = ts(XF[1]);
+    if (ev["xaxis.autorange"] || ev["autosize"]) { a = f0; b = f1; upd["xaxis.range"] = XF.slice(); }
+    else if (a < f0 || b > f1) {                                   // past the candles: clamp to them
+      var na = Math.max(a, f0), nb = Math.min(b, f1);
+      if (nb - na < 864e5 * 3) { na = f0; nb = f1; }               // panned off entirely: all candles
+      upd["xaxis.range"] = [na === f0 ? XF[0] : xr[0], nb === f1 ? XF[1] : xr[1]];
+      if (na === f0 && nb === f1) upd["xaxis.range"] = XF.slice();
+      a = na; b = nb;
+    }
+    var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
     if (!isFinite(lo)) return;
-    var pad = (hi - lo || hi * 0.02) * 0.05;
-    busy = true; Plotly.relayout(gd, {"yaxis.range": [lo - pad, hi + pad]}).then(done, done);
+    var pad = (hi - lo || hi * 0.02) * 0.05, y0 = lo - pad, y1 = hi + pad;
+    var yOnly = keys.some(function(k){ return k.indexOf("yaxis") === 0; }) && !keys.some(function(k){ return k.indexOf("xaxis") === 0; });
+    if (yOnly && !ev["yaxis.autorange"]) {                         // a manual y zoom / stretch: keep it, but no empty prices
+      var yr = fl.yaxis.range, n0 = Math.max(yr[0], y0), n1 = Math.min(yr[1], y1);
+      if (n1 - n0 < (y1 - y0) * 0.02) { n0 = y0; n1 = y1; }
+      if (n0 !== yr[0] || n1 !== yr[1]) upd["yaxis.range"] = [n0, n1];
+    } else upd["yaxis.range"] = [y0, y1];                          // x moved: fit the candles in view
+    if (!Object.keys(upd).length) return;
+    busy = true; Plotly.relayout(gd, upd).then(done, done);
   });
 })();
 """

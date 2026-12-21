@@ -43,7 +43,8 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens zoomed in 50% (the newest
   half of the candles, right side always shown; `charts.DAILY_ZOOM`); double-click or double-tap shows all candles, and
   again goes back to the 50% zoom. The weekly chart opens with all candles (double-tap shows all). The price axis
-  re-fits the candles in view.
+  re-fits the candles in view. Zooming out never adds empty space: dates stop at the first / last candle and prices at the
+  candles in view (a y zoom-in is kept); the candles shrink instead (owner, 2026-12-21).
 * **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a
