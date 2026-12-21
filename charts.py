@@ -293,8 +293,20 @@ _JS = r"""
   gd.on("plotly_doubleclick", function(){
     var cur = gd._fullLayout.xaxis.range, all = ts(cur[0]) <= ts(XF[0]) + 864e5 && ts(cur[1]) >= ts(XF[1]) - 864e5;
     if (all && XZ[0] !== XF[0]) Plotly.relayout(gd, {"xaxis.range": XZ.slice()});        // the y re-fit below follows
-    else { busy = true; Plotly.relayout(gd, {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()}).then(done, done); }
+    else { busy = true; Plotly.relayout(gd, Object.assign(paneHeight(LP0), {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()})).then(done, done); }
   });
+  // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
+  // frame on the page with it; double tap / all candles brings the full height back.
+  var H0 = gd._fullLayout.height, LP0 = gd._fullLayout.yaxis._length, MIN_PANE = 160, M = gd._fullLayout.margin;
+  function paneHeight(Lp){
+    var fl = gd._fullLayout, y2 = fl.yaxis2, vis = y2 && y2.visible, ya = fl.yaxis;
+    var vol = vis ? y2._length : 0, gap = vis ? (y2._offset - ya._offset - ya._length) : 0;
+    if (vis && gap < 0) gap = ya._offset - y2._offset - y2._length;     // the volume pane is under the price pane
+    var plot = Lp + vol + gap, H = Math.round(plot + M.t + M.b), out = {"height": H};
+    if (vis) { out["yaxis2.domain"] = [0, vol / plot]; out["yaxis.domain"] = [(vol + gap) / plot, 1]; }
+    try { if (window.frameElement) window.frameElement.style.height = (H + 10) + "px"; } catch (e) {}
+    return out;
+  }
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   // After any zoom or pan: never show empty dates past the first / last candle, nor empty prices past the candles in view
@@ -318,10 +330,13 @@ _JS = r"""
     if (!isFinite(lo)) return;
     var pad = (hi - lo || hi * 0.02) * 0.05, y0 = lo - pad, y1 = hi + pad;
     var yOnly = keys.some(function(k){ return k.indexOf("yaxis") === 0; }) && !keys.some(function(k){ return k.indexOf("xaxis") === 0; });
-    if (yOnly && !ev["yaxis.autorange"]) {                         // a manual y zoom / stretch: keep it, but no empty prices
-      var yr = fl.yaxis.range, n0 = Math.max(yr[0], y0), n1 = Math.min(yr[1], y1);
-      if (n1 - n0 < (y1 - y0) * 0.02) { n0 = y0; n1 = y1; }
-      if (n0 !== yr[0] || n1 !== yr[1]) upd["yaxis.range"] = [n0, n1];
+    if (yOnly && !ev["yaxis.autorange"]) {                         // a manual y zoom / stretch
+      var yr = fl.yaxis.range, want = (yr[1] - yr[0]) || 1, fit = y1 - y0, Lp = fl.yaxis._length, perPx = Lp / want;
+      var Ln = Math.max(MIN_PANE, Math.min(LP0, perPx * fit));      // the price pane's height at the asked scale, all candles shown
+      if (want > fit || Lp < LP0) {                                 // zooming out (or back in from a shorter chart): the CHART gets
+        upd = Object.assign(upd, paneHeight(Ln));                   // shorter / taller, never empty prices (owner, 2026-12-21)
+        upd["yaxis.range"] = (perPx * fit > LP0) ? yr.slice() : [y0, y1];
+      }
     } else upd["yaxis.range"] = [y0, y1];                          // x moved: fit the candles in view
     if (!Object.keys(upd).length) return;
     busy = true; Plotly.relayout(gd, upd).then(done, done);
