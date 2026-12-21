@@ -32,7 +32,7 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
             ".lvsub {font-size: 1.375rem; font-weight: 700; margin: 0} "
-            ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem} "   # no empty space above the title (owner, 2026-12-20)
+            ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem; padding-left: 1rem} "   # no empty space above the title (owner, 2026-12-20)
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
             "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
