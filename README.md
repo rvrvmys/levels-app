@@ -27,7 +27,7 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   the last close broke above, or a demand zone it broke below (today on daily, this week on weekly; supply / demand and
   textbook), blinks, box or line (`charts.BLINK_CSS`).
 
-Charts are 980 px tall, up to 2.5x for a big mover. Two-finger scroll or pinch over the date axis stretches the dates, over the price axis the prices (owner, 2026-12-20). Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click or double tap anywhere, axes and volume pane included, to reset to the default view; dashed horizontal and
+Drag the chart to move it, scroll to zoom, drag an axis to stretch it, double-click to reset; dashed horizontal and
 vertical lines follow the mouse with the price. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a

@@ -52,7 +52,7 @@ def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
     return out
 
 
-VOL_PANE_PX, VOL_GAP_PX = 130, 8              # the volume pane's height and the gap above it, in pixels (a taller chart for a big
+VOL_PANE_PX, VOL_GAP_PX = 130, 30             # the volume pane's height and the gap above it, in pixels (a taller chart for a big
 #                                               mover grows the price pane, not the volume bars)
 
 
@@ -103,7 +103,6 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
     return xs, ys, cols, hov
 
 
-HOVER_BG = "#FFF9C4"                          # hover boxes: light yellow, dark text (owner, 2026-12-20)
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
 
 
@@ -144,14 +143,12 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
                                  text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
-                                 hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"),
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))
     vx, vy, vc, vh = volume_bars(df)          # owner, 2026-12-20: relative volume bars under the price, 1.0x and over only (lighter shade: 45% opacity)
     has_vol = "Volume" in df and float(df["Volume"].fillna(0).sum()) > 0
     v_top, p_bottom = vol_pane(height, has_vol)
     fig.add_trace(go.Bar(x=vx, y=vy, marker_color=vc, marker_opacity=0.45, name="Rel volume", yaxis="y2", hovertext=vh, hoverinfo="x+text",
-                         hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"),
                          showlegend=False))
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=f"SMA({length})",
@@ -203,7 +200,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
-        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor="#B8A200"), bargap=0.25,
+        hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12), bargap=0.25,
     )
     return fig
 
@@ -211,7 +208,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s, X0 = %(x0)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -231,7 +228,7 @@ _JS = r"""
       var r2 = y2.range; txt = (r2[1] - (y - y2._offset) / y2._length * (r2[1] - r2[0])).toFixed(2) + "x relative volume";
     } else {
       var rg = ya.range, price = rg[1] - (y - ya._offset) / ya._length * (rg[1] - rg[0]);
-      var pc = (price / LAST - 1) * 100; txt = price.toFixed(2) + " (" + (pc >= 0 ? "+" : "") + pc.toFixed(1) + "%%)";   // short: fits the right margin
+      txt = price.toFixed(2) + "  (" + ((price / LAST - 1) * 100).toFixed(1) + "%% vs last close)";
     }
     var vx = x;                                                   // the vertical line jumps to the nearest candle
     try {
@@ -239,35 +236,14 @@ _JS = r"""
       while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (T[mid] <= ms) lo = mid; else hi = mid; }
       var k = Math.abs(T[lo] - ms) <= Math.abs(T[hi] - ms) ? lo : hi;
       var px = fl.xaxis._offset + fl.xaxis.d2p(T[k]);
-      if (isFinite(px)) { vx = px; txt += " " + new Date(T[k]).toISOString().slice(0, 10); }
+      if (isFinite(px)) { vx = px; txt += "  " + new Date(T[k]).toISOString().slice(0, 10); }
     } catch (err) {}
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = (s.l + s.w + 2) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // price tag in the empty right margin, off the candles (owner, 2026-12-20)
+    tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
   });
   gd.addEventListener("mouseleave", hide);
-  // Two-finger scroll / pinch on an axis (owner, 2026-12-20): over the date axis (under the charts) it stretches or
-  // squeezes the dates, over the price axis (left) the prices; over the chart Plotly's own scroll zoom works as before.
-  // A quick double tap / double click anywhere on the chart, axes and volume pane included, puts both axes back to
-  // the default view (owner, 2026-12-20); after Plotly's own double-click handling, which resets one axis on an axis.
-  gd.addEventListener("dblclick", function(){
-    setTimeout(function(){ busy = true; Plotly.relayout(gd, {"xaxis.range": X0, "yaxis.range": Y0}).then(done, done); }, 350);
-  });
-  gd.addEventListener("wheel", function(e){
-    var fl = gd._fullLayout; if (!fl || !fl._size) return;
-    var r = gd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = fl._size;
-    var onX = y > s.t + s.h && x >= s.l && x <= s.l + s.w, onY = x < s.l && y >= fl.yaxis._offset && y <= fl.yaxis._offset + fl.yaxis._length;
-    if (!onX && !onY) return;
-    e.preventDefault(); e.stopPropagation();
-    var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    var f = Math.exp(Math.max(-1, Math.min(1, d * (e.ctrlKey ? 0.01 : 0.002))));      // > 1 zooms out, < 1 in; pinch is finer
-    var ax = onX ? fl.xaxis : fl.yaxis, rg = ax.range.map(ax.r2l);
-    var c = onX ? ax.p2l(x - ax._offset) : ax.p2l(y - ax._offset);                    // zoom about the pointer
-    var nr = [c + (rg[0] - c) * f, c + (rg[1] - c) * f].map(ax.l2r), upd = {};
-    upd[(onX ? "xaxis" : "yaxis") + ".range"] = nr;
-    Plotly.relayout(gd, upd);
-  }, {capture: true, passive: false});
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   gd.on("plotly_relayout", function(ev){
@@ -278,9 +254,6 @@ _JS = r"""
     var xr = ev["xaxis.range"] || [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
     if (xr[0] === undefined) return;
     var a = ts(xr[0]), b = ts(xr[1]), lo = Infinity, hi = -Infinity;
-    if (Math.abs(a - ts(X0[0])) < 864e5 && Math.abs(b - ts(X0[1])) < 864e5) {      // back at the default dates (a double tap
-      busy = true; Plotly.relayout(gd, {"yaxis.range": Y0}).then(done, done); return;  // on the date axis or volume pane): default prices
-    }
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
     if (!isFinite(lo)) return;
     var pad = (hi - lo || hi * 0.02) * 0.05;
@@ -300,6 +273,5 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     r = fig.layout.yaxis.range
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
-                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]),
-                    x0=json.dumps([str(v) for v in fig.layout.xaxis.range]))
+                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
