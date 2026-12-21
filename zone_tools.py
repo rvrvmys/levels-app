@@ -311,8 +311,8 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
                                   f" - price inside the {side.lower()} zone"))
             continue
         demand = (b["low"] + b["high"]) / 2 <= close
-        up = prev_close is not None and prev_close <= b["high"] < close          # supply zone broken today (now demand)
-        down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (now supply)
+        up = prev_close is not None and prev_close <= b["high"] < close          # supply zone broken today (demand from the next bar)
+        down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (supply from the next bar)
         broken = up or down
         color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
         side = "Supply" if up else "Demand" if down else "Demand" if demand else "Supply"   # broken this bar: keeps its
