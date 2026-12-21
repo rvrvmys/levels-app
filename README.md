@@ -7,7 +7,7 @@ Run locally: `pip install -r requirements.txt && streamlit run app.py`
 Live: https://dslevels.streamlit.app/ (was stocklevels until 2026-12-19; the subdomain is set in Streamlit Cloud, app Settings -> General -> App URL).
 Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.py`.
 
-## Zones on the chart (updated 2026-12-19)
+## Zones on the chart (updated 2026-12-20)
 
 For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) candlestick charts. Zones are found only in
 the bars the chart shows (daily: the last year, weekly: the last two years); the extra history fetched is for the SMAs and ATR.
@@ -27,8 +27,24 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
   the last close broke above, or a demand zone it broke below (today on daily, this week on weekly; supply / demand and
   textbook), blinks, box or line (`charts.BLINK_CSS`).
 
-Zone labels are short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price inside); point at one for its full label (owner, 2026-12-20). Hover boxes are light yellow. Drag the chart to move it, scroll to zoom, drag an axis to stretch it, the daily chart opens zoomed in 50% (newest candles; double-click or double-tap shows all, again zooms back), weekly double-click resets; dashed horizontal and
-vertical lines follow the mouse with the price. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
+## Page and chart layout (final, owner 2026-12-20: keep it, do not revert)
+
+* **Top of the page:** the title is small and at the very top; point at it for the full description of the zones and
+  the chart. One input row: ticker box (no label; Enter or **Show charts**), the three zone checkboxes (Support /
+  resistance, Supply / demand, Textbook), then **Connect** and **Box cap** (supply / demand settings in ATRs, this session
+  only; the ? explains each). Under it a plain **Note:** that a blinking box or line is a zone breakout. Daily and Weekly
+  headings are the title's size; the page has only a small left padding so the charts get the width.
+* **Labels:** short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price
+  inside); point at one for its full label on light yellow. Support / resistance labels sit inside their bands at the
+  chart's left edge, supply / demand labels at the right end of their boxes, textbook labels under (or over) their box's
+  left end. The chart's right margin is only 12 px.
+* **Mouse:** dashed horizontal and vertical lines follow it (the vertical one snaps to the nearest candle); the price
+  shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
+* **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens zoomed in 50% (the newest
+  half of the candles, right side always shown; `charts.DAILY_ZOOM`); double-click or double-tap shows all candles, and
+  again goes back to the 50% zoom. The weekly chart opens with all candles (double-tap shows all). The price axis
+  re-fits the candles in view.
+* **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a
 lower wick of half its range is green, a small-body green one with such an upper wick red); Dojis get no bar. `charts.py` builds the Plotly charts. Tests: `pytest tests`.
