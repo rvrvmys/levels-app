@@ -31,10 +31,13 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "
             "background: #FFF9C4; border: 1px solid #B8A200; border-radius: 4px; padding: 8px 10px; font-size: 13px; font-weight: 400; "
             "line-height: 1.45; color: #222} .lvtitle:hover .lvtip {display: block} "
-            ".lvsub {font-size: 1.375rem; font-weight: 700; margin: 0} "
+            ".lvsub {font-size: 1.375rem; font-weight: 700; margin: 0; white-space: nowrap} "
             ".block-container, [data-testid='stMainBlockContainer'] {padding-top: 0.75rem; padding-left: 1rem} "   # no empty space above the title (owner, 2026-12-20)
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
+            "[class*='st-key-toprow'] [data-testid='stColumn'], [class*='st-key-head_'] [data-testid='stColumn'] {flex: 0 0 auto !important; width: auto !important; min-width: 0} "
+            "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} "
+            "[class*='st-key-toprow'] div[data-testid='stTextInput'] {width: 80px} [class*='st-key-toprow'] label p {white-space: nowrap} "   # content-sized, never cut off
             "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
             "div[data-testid='stTextInput'] input {height: 30px; padding: 2px 8px} "
             "div[data-testid='stButton'] button {min-height: 30px; height: 30px; padding: 0 10px} "   # ticker box and Show the same small height (owner, 2026-12-20)
@@ -63,7 +66,7 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     return shown, zones, sd_zones, smas, txt
 
 
-row = st.columns([0.6, 1.1, 1.7, 1.5, 1.1, 2, 2, 1.1], vertical_alignment="center")   # one line (owner, 2026-12-20)
+row = st.container(key="toprow").columns(8, vertical_alignment="center")   # one line, each part as wide as it needs (owner, 2026-12-20)
 ticker = row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker").strip().upper()
 row[1].button("Show charts")                     # Enter in the box shows them too
 show_sr = row[2].checkbox("Support / resistance", value=True)   # which zone methods to draw, all on by default (owner, 2026-12-18)
@@ -90,9 +93,9 @@ except Exception as exc:
     st.stop()
 
 for tf, cfg in lv.TIMEFRAMES.items():
-    head, hbox, _ = st.columns([1.2, 1.6, 9], vertical_alignment="center")
+    head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
     head.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
-    pct = hbox.number_input("Height %", min_value=30, max_value=300, value=100, step=10, key=f"h_{tf}",
+    pct = hbox.number_input("Height %", min_value=30, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
                             help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:
         shown, zones, sd_zones, smas, txt = compute(data[tf], cfg, connect_atr, box_atr)

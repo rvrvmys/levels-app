@@ -30,11 +30,11 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
 ## Page and chart layout (final, owner 2026-12-20: keep it, do not revert)
 
 * **Top of the page:** the title is small and at the very top; point at it for the full description of the zones and
-  the chart. One input row: ticker box (no label; Enter or **Show charts**), the three zone checkboxes (Support /
+  the chart. One input row (each part as wide as its text; wraps on a narrow screen instead of cutting labels): ticker box (no label; Enter or **Show charts**), the three zone checkboxes (Support /
   resistance, Supply / demand, Textbook), then **Connect** and **Box cap** (supply / demand settings in ATRs, this session
   only; the ? explains each). Under it a plain **Note:** that a blinking box or line is a zone breakout. Daily and Weekly
   headings are the title's size, each with a **Height %** box (30-300, step 10): that chart redraws at that % of its
-  normal height, the page with it (no scroll bar inside the chart); the page has only a small left padding so the charts get the width.
+  normal height, the page with it (no scroll bar inside the chart); a new ticker starts again at 100; the page has only a small left padding so the charts get the width.
 * **Labels:** short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price
   inside); point at one for its full label on light yellow. Support / resistance labels sit inside their bands at the
   chart's left edge, supply / demand labels at the right end of their boxes, textbook labels under (or over) their box's
