@@ -244,7 +244,7 @@ _JS = r"""
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = (s.l + s.w - tag.offsetWidth - 4) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";
+    tag.textContent = txt; tag.style.left = (s.l + 2) + "px"; tag.style.top = (y - tag.offsetHeight - 3) + "px";   // price tag at the chart's left edge (owner, 2026-12-20)
   });
   gd.addEventListener("mouseleave", hide);
   var busy = false;
