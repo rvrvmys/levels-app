@@ -220,26 +220,46 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                                                 dash="dash" if tz.get("inside") or tz.get("breakout") else "dot"))   # dashed: price inside / broken
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
+    x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]
+    x_zoom, y_full = zoom_range(x, x_full, weekly), [lo - span * 0.04, hi + span * 0.04]
+    y_zoom = y_full
+    if x_zoom != x_full:                      # the daily chart opens zoomed in: its price axis fits the candles shown
+        shown = df[df.index >= x_zoom[0]]
+        zl, zh = float(shown["Low"].min()), float(shown["High"].max())
+        pad = (zh - zl or zh * 0.02) * 0.05
+        y_zoom = [zl - pad, zh + pad]
     fig.update_layout(
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=label_margin(short_label(z) for z in zones), t=80, b=40),
-        xaxis=dict(rangeslider=dict(visible=False), range=[x[0] - pd.Timedelta(days=3 if not weekly else 10), end],
+        xaxis=dict(rangeslider=dict(visible=False), range=x_zoom,
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
         yaxis2=dict(domain=[0, max(v_top, 0.001)], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
                     nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False, visible=has_vol),
-        yaxis=dict(domain=[p_bottom, 1], range=[lo - span * 0.04, hi + span * 0.04], side="left", nticks=26, tickformat=",.2f",
+        yaxis=dict(domain=[p_bottom, 1], range=y_zoom, side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
+    fig._levels_ranges = dict(x_full=x_full, y_full=y_full, x_zoom=x_zoom)   # for chart_html's double tap
     return fig
+
+
+DAILY_ZOOM = 0.25                             # the daily chart opens zoomed in on x by 25%: the oldest candles are off the left (owner, 2026-12-20)
+
+
+def zoom_range(x, x_full: list, weekly: bool) -> list:
+    """The x range the chart opens with: daily = the newest 75% of the candles (right side all shown), weekly = all."""
+    if weekly or len(x) < 8:
+        return x_full
+    first = x[int(len(x) * DAILY_ZOOM)]
+    return [first - pd.Timedelta(days=1), x_full[1]]
 
 
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, LAST = %(last)s, Y0 = %(y0)s, XF = %(xfull)s, XZ = %(xzoom)s;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -275,6 +295,12 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
+  // double tap / double click: all candles, and again: back to the opening zoom (newest candles, right side all shown)
+  gd.on("plotly_doubleclick", function(){
+    var cur = gd._fullLayout.xaxis.range, all = ts(cur[0]) <= ts(XF[0]) + 864e5 && ts(cur[1]) >= ts(XF[1]) - 864e5;
+    if (all && XZ[0] !== XF[0]) Plotly.relayout(gd, {"xaxis.range": XZ.slice()});        // the y re-fit below follows
+    else { busy = true; Plotly.relayout(gd, {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()}).then(done, done); }
+  });
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   gd.on("plotly_relayout", function(ev){
@@ -299,10 +325,13 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
-                       config=dict(scrollZoom=True, displaylogo=False, doubleClick="reset",
+                       config=dict(scrollZoom=True, displaylogo=False, doubleClick=False,   # the double tap is ours (_JS)
                                    modeBarButtonsToRemove=["lasso2d", "select2d"]))
-    r = fig.layout.yaxis.range
+    rg = fig._levels_ranges
+    day = lambda t: pd.Timestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+    r = rg["y_full"]
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
-                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]))
+                    last=float(df["Close"].iloc[-1]), y0=json.dumps([float(r[0]), float(r[1])]),
+                    xfull=json.dumps([day(t) for t in rg["x_full"]]), xzoom=json.dumps([day(t) for t in rg["x_zoom"]]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
