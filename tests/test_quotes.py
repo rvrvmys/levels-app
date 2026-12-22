@@ -54,3 +54,13 @@ def test_week_rebuilt_from_its_days():
                        "Volume": [3e6, 1e6]}, index=pd.to_datetime(["2026-12-15", "2026-12-21"]))
     out = quotes.week_from_days(wk, days)
     assert list(out.iloc[-1]) == [15.23, 17.55, 15.07, 17.4, 1586361.0] and out.iloc[0]["Close"] == 15.12
+
+
+def test_blank_close_still_filled_after_midnight_new_york(monkeypatch):
+    """11 PM Central is already Tuesday in New York: Monday's candle stays, until Tuesday's open."""
+    monkeypatch.setattr(quotes, "_secret", lambda n: None)
+    monkeypatch.setattr(quotes, "yahoo_price", lambda t: 17.49)
+    at = lambda *a: quotes.today_candle("LYNX", _daily(), datetime(*a, tzinfo=quotes.NY)).index[-1].date().isoformat()
+    assert at(2026, 12, 22, 0, 54) == "2026-12-21" and at(2026, 12, 22, 9, 29) == "2026-12-21"
+    assert at(2026, 12, 22, 9, 31) == "2026-12-18"                      # the last price is Tuesday's now
+    assert quotes._still_last(datetime(2026, 12, 18).date(), datetime(2026, 12, 20, 12, tzinfo=quotes.NY))      # Sunday

@@ -15,7 +15,7 @@ Without either key everything is Yahoo, as before, but the blank-close row is no
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -88,6 +88,15 @@ def yahoo_price(ticker: str) -> float | None:
         return None
 
 
+def _still_last(day, now: datetime) -> bool:
+    """No session has opened since `day`'s, so the last price is still that day's close: the day itself, the night after
+    it and the weekend, until 9:30 AM New York of the next weekday."""
+    nxt = day + timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += timedelta(days=1)
+    return now < datetime(nxt.year, nxt.month, nxt.day, 9, 30, tzinfo=NY)
+
+
 def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None, get=None) -> pd.DataFrame:
     """daily (Yahoo's bars; the newest may have a blank Close) with today's candle made whole, stdist's order.
     Rows with a blank Close that cannot be filled are dropped, as before."""
@@ -100,8 +109,8 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None, 
         row = {"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["price"],
                "Volume": q["volume"] or (float(df["Volume"].iloc[-1]) if last_day == session else 0.0)}
         df.loc[pd.Timestamp(session)] = pd.Series(row)
-    elif last_day == session and not df["Close"].iloc[-1] == df["Close"].iloc[-1]:   # Yahoo's bar, no close yet
-        price = finnhub_price(ticker, session, get) or yahoo_price(ticker)
+    elif last_day and _still_last(last_day, now) and pd.isna(df["Close"].iloc[-1]):   # Yahoo's bar, no close yet
+        price = finnhub_price(ticker, last_day, get) or yahoo_price(ticker)
         if price:
             i = df.index[-1]
             df.loc[i, "Close"] = price
