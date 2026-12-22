@@ -38,12 +38,12 @@ def test_candle_hover_three_lines():
     close[-1], close[-2] = 10.5, 10.0
     df = pd.DataFrame({"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": close, "Volume": vol}, index=idx)
     txt = charts.candle_hover(df)
-    assert txt[-1] == ("OHL: 10.00, 11.00, 9.00<br>C: 10.50 <span style='color:%s'>▲ +5.00%%</span><br>Rel Volume: 2.33x"
+    assert txt[-1] == ("OHL: 10.00, 11.00, 9.00<br>C: 10.50 <span style='color:%s'>▲ +5.00%%</span><br>Rel Vol: 2.33x; 11/02/25"
                        % charts.GREEN)
-    assert txt[0] == "OHL: 10.00, 11.00, 9.00<br>C: 10.00"                    # no previous close, no 20-bar average
+    assert txt[0] == "OHL: 10.00, 11.00, 9.00<br>C: 10.00<br>01/01/25"                    # no previous close, no 20-bar average
     down = charts.candle_hover(df.assign(Close=close[::-1].copy()))[1]
     assert charts.RED in down and "▼ -4.76%" in down
-    assert "Rel Volume" not in charts.candle_hover(df.assign(Volume=0.0))[-1]    # an index: no volume line
+    assert charts.candle_hover(df.assign(Volume=0.0))[-1].endswith("</span><br>11/02/25")    # an index: no volume line
     fig = charts.build_figure(df, "T", [], [], {}, False, 600)
     assert fig.data[0].text[-1] == txt[-1] and fig.data[0].hoverinfo == "text"
 

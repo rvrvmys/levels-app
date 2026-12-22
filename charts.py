@@ -26,12 +26,12 @@ VOL_AVG_BARS = 20                             # relative volume: the candle's vo
 
 def candle_hover(df: pd.DataFrame) -> list[str]:
     """The candle hover in 3 lines (owner, 2026-12-21): 'OHL: 34.50, 38.00, 33.00', then 'C: 36.00 ▲ +2.50%' (arrow and
-    % green up / red down, from the previous close), then 'Rel Volume: 1.35x' (no volume: no third line)."""
+    % green up / red down, from the previous close), then 'Rel Vol: 1.35x; 21/12/26' (the date dd/mm/yy; no volume: the date alone)."""
     vol = df["Volume"].astype(float) if "Volume" in df else pd.Series(0.0, index=df.index)
     avg = df["VolAvg20"] if "VolAvg20" in df else vol.rolling(VOL_AVG_BARS).mean()
     prev = df["Close"].shift()
     out = []
-    for o, h, low, c, p, v, a in zip(df["Open"], df["High"], df["Low"], df["Close"], prev, vol, avg):
+    for d, o, h, low, c, p, v, a in zip(df.index, df["Open"], df["High"], df["Low"], df["Close"], prev, vol, avg):
         lines = [f"OHL: {o:,.2f}, {h:,.2f}, {low:,.2f}"]
         if p == p and p:
             pct = (c / p - 1) * 100
@@ -39,8 +39,8 @@ def candle_hover(df: pd.DataFrame) -> list[str]:
             lines.append(f"C: {c:,.2f} <span style='color:{col}'>{arrow} {pct:+.2f}%</span>")
         else:
             lines.append(f"C: {c:,.2f}")
-        if v > 0 and a > 0:
-            lines.append(f"Rel Volume: {v / a:.2f}x")
+        day = f"{d:%d/%m/%y}"                       # the candle's date, dd/mm/yy (owner, 2026-12-21)
+        lines.append(f"Rel Vol: {v / a:.2f}x; {day}" if v > 0 and a > 0 else day)
         out.append("<br>".join(lines))
     return out
 

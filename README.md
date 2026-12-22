@@ -14,7 +14,7 @@ the bars the chart shows (daily: the last year, weekly: the last two years); the
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit
 app Settings -> Secrets), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
 (`FINNHUB_API_KEY`) or Yahoo's last price (`quotes.py`). The weekly chart's newest bar is rebuilt from that week's days.
-Candle hover: `OHL: o, h, l`, `C: close ▲/▼ %` (green / red, from the previous close), `Rel Volume: 1.35x`.
+Candle hover: `OHL: o, h, l`, `C: close ▲/▼ %` (green / red, from the previous close), `Rel Vol: 1.35x; dd/mm/yy`.
 Lines: EMA 9 (light green), SMA 21 (purple), SMA 50 (black), SMA 200 (light blue) and Supertrend(10, 4) (cyan while
 bullish, orange while bearish; TradingView's rule, the same as stdist), all on the full history.
 
