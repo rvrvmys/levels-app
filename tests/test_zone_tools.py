@@ -271,3 +271,15 @@ def test_txtbook_departure_never_today():
     assert not [t for t in wb.txtbook_zones(bars([tuple(r) for r in rows]), 60) if t["kind"] == "demand"]
     rows.append([106.0, 106.5, 105.5, 106.2, 1e6])              # a day later it counts
     assert [t for t in wb.txtbook_zones(bars([tuple(r) for r in rows]), 60) if t["kind"] == "demand"]
+
+
+def test_pushed_back_out_of_a_zone_is_not_a_break():
+    """SPX, 2026-12-22 (owner): up into supply on Monday, a gap down out of it on Tuesday: supply that held, drawn solid,
+    never "demand zone broken today". The mirror: a dip into demand and back up is demand that held."""
+    z = {"low": 7347.4, "high": 7397.84, "ign": 0, "tips": 2, "bases": 1}
+    b = wb.classify([z], 7309.98, 7349.16, closes=[7196.6, 7301.33, 7349.16, 7309.98])[0]
+    assert (b["side"], b["broken"], b["breakout"], b["color"]) == ("Supply", False, "", wb.SUPPLY_COLOR)
+    b = wb.classify([z], 7410.0, 7390.0, closes=[7420.0, 7390.0, 7410.0])[0]
+    assert (b["side"], b["broken"], b["breakout"], b["color"]) == ("Demand", False, "", wb.DEMAND_COLOR)
+    assert wb.classify([z], 7309.98, 7349.16, closes=[7420.0, 7349.16, 7309.98])[0]["breakout"] == "down"    # through it
+    assert wb.classify([z], 7410.0, 7390.0, closes=[7300.0, 7390.0, 7410.0])[0]["breakout"] == "up"

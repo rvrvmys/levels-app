@@ -298,12 +298,14 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
     the bar in the label: "today" on a daily chart, "this week" on a weekly one (prev_close is then last week's close).
     Price inside a zone (owner, 2026-12-18): it keeps the side it had before price came in (from below: supply, from
     above: demand), drawn dashed, until a close goes through it; closes (the chart's closes, oldest first) find the last
-    close outside the zone, else prev_close, else the zone's middle decides."""
+    close outside the zone, else prev_close, else the zone's middle decides. The same close tells a break from a
+    rejection when the close before was inside the zone: up from below into it and back down is supply that held, not a
+    demand zone broken (owner, 2026-12-22: SPX, a gap down from inside), and the mirror for demand."""
     out = []
     hist = [float(x) for x in closes][:-1] if closes is not None else ([prev_close] if prev_close is not None else [])
     for b in sd_zones:
         inside = b["low"] <= close <= b["high"]
-        before = next((x for x in reversed(hist) if not b["low"] <= x <= b["high"]), None) if inside else None
+        before = next((x for x in reversed(hist) if not b["low"] <= x <= b["high"]), None)
         if inside and before is not None:
             side = "Supply" if before < b["low"] else "Demand"
             out.append(dict(b, side=side, color=SUPPLY_COLOR if side == "Supply" else DEMAND_COLOR, broken=True, inside=True,
@@ -311,8 +313,9 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
                                   f" - price inside the {side.lower()} zone"))
             continue
         demand = (b["low"] + b["high"]) / 2 <= close
-        up = prev_close is not None and prev_close <= b["high"] < close          # supply zone broken today (demand from the next bar)
-        down = prev_close is not None and prev_close >= b["low"] > close         # demand zone broken today (supply from the next bar)
+        came = prev_close if before is None else before                           # where price came from
+        up = prev_close is not None and came <= b["high"] < close          # supply zone broken today (demand from the next bar)
+        down = prev_close is not None and came >= b["low"] > close         # demand zone broken today (supply from the next bar)
         broken = up or down
         color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
         side = "Supply" if up else "Demand" if down else "Demand" if demand else "Supply"   # broken this bar: keeps its
