@@ -6,3 +6,4 @@ pandas<4
 numpy<3
 matplotlib<4
 plotly<8
+requests<3

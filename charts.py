@@ -24,31 +24,24 @@ def _missing_days(df: pd.DataFrame) -> list[str]:
 VOL_AVG_BARS = 20                             # relative volume: the candle's volume over the 20-bar average (20 days / 20 weeks)
 
 
-def _fmt_vol(v: float) -> str:
-    return next((f"{v / d:.1f}{u}" for d, u in ((1e9, "B"), (1e6, "M"), (1e3, "K")) if v >= d), f"{v:.0f}")
-
-
-def _unfinished(start: pd.Timestamp, weekly: bool, now: pd.Timestamp | None = None) -> bool:
-    """True while the candle starting at `start` (a weekly bar: the week's Monday) has not closed yet: before 4 PM New
-    York time on its last session (Friday for a week; holidays ignored)."""
-    now = pd.Timestamp.now(tz="America/New_York").tz_localize(None) if now is None else now
-    return now < start.normalize() + pd.Timedelta(days=4 if weekly else 0, hours=16)
-
-
-def rel_volume_text(df: pd.DataFrame, weekly: bool) -> list[str]:
-    """The candle hover's volume line (owner, 2026-12-20): 'Rel vol 1.8x (12.3M vs 20-day avg 6.8M)'. The average is
-    TradingView's Volume MA 20 (the 20 bars up to and including this one); df carries a "VolAvg20" column worked out on
-    the full history (app.compute), else it is worked out here from the bars shown. No volume (an index): no line."""
+def candle_hover(df: pd.DataFrame) -> list[str]:
+    """The candle hover in 3 lines (owner, 2026-12-21): 'OHL: 34.50, 38.00, 33.00', then 'C: 36.00 ▲ +2.50%' (arrow and
+    % green up / red down, from the previous close), then 'Rel Volume: 1.35x' (no volume: no third line)."""
     vol = df["Volume"].astype(float) if "Volume" in df else pd.Series(0.0, index=df.index)
     avg = df["VolAvg20"] if "VolAvg20" in df else vol.rolling(VOL_AVG_BARS).mean()
-    unit = "week" if weekly else "day"
+    prev = df["Close"].shift()
     out = []
-    for k, (v, a) in enumerate(zip(vol, avg)):
-        if not (v > 0 and a > 0):
-            out.append("")
-            continue
-        so_far = " so far" if k == len(df) - 1 and _unfinished(df.index[-1], weekly) else ""
-        out.append(f"Rel vol {v / a:.2f}x ({_fmt_vol(v)}{so_far} vs {VOL_AVG_BARS}-{unit} avg {_fmt_vol(a)})")
+    for o, h, low, c, p, v, a in zip(df["Open"], df["High"], df["Low"], df["Close"], prev, vol, avg):
+        lines = [f"OHL: {o:,.2f}, {h:,.2f}, {low:,.2f}"]
+        if p == p and p:
+            pct = (c / p - 1) * 100
+            col, arrow = (GREEN, "▲") if pct > 0 else (RED, "▼") if pct < 0 else ("#222", "")
+            lines.append(f"C: {c:,.2f} <span style='color:{col}'>{arrow} {pct:+.2f}%</span>")
+        else:
+            lines.append(f"C: {c:,.2f}")
+        if v > 0 and a > 0:
+            lines.append(f"Rel Volume: {v / a:.2f}x")
+        out.append("<br>".join(lines))
     return out
 
 
@@ -198,7 +191,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     x = df.index
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
-                                 text=rel_volume_text(df, weekly), hoverinfo="x+y+text",
+                                 text=candle_hover(df), hoverinfo="text",   # 3 lines, the date on the x axis (owner, 2026-12-21)
                                  hoverlabel=dict(bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE),
                                  increasing_line_color=UP, decreasing_line_color=DOWN,
                                  increasing_fillcolor=UP, decreasing_fillcolor=DOWN, line_width=1.2, whiskerwidth=0.5))

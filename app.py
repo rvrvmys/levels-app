@@ -7,12 +7,13 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import charts
+import quotes
 import spy_qqq_levels as lv
 import zone_tools as wb
 
 # Streamlit Cloud keeps its Python process across a redeploy, so a module imported before an update stays old:
 # reload the helper modules on every run.
-for _m in (wb, lv, charts):                       # zone_tools first: the other two use it
+for _m in (wb, lv, charts, quotes):                       # zone_tools first: the other two use it
     importlib.reload(_m)
 
 st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
@@ -62,7 +63,15 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
 @st.cache_data(ttl=900, show_spinner=False)
 def load(ticker: str) -> dict:
     warnings.filterwarnings("ignore")
-    return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"]) for tf, cfg in lv.TIMEFRAMES.items()}
+    raw = {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
+           for tf, cfg in lv.TIMEFRAMES.items()}
+    tfs = {cfg["interval"]: tf for tf, cfg in lv.TIMEFRAMES.items()}
+    d, w = tfs.get("1d"), tfs.get("1wk")
+    if d:                                          # today's candle the stdist way: Tradier, Yahoo, Finnhub (owner, 2026-12-21)
+        raw[d] = quotes.today_candle(ticker, raw[d])
+        if w:
+            raw[w] = quotes.week_from_days(raw[w], raw[d])
+    return raw
 
 
 def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR):

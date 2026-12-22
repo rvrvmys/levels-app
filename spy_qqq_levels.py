@@ -337,8 +337,10 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
 FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2y" -> 800 days back, "3y" -> 1165 (AutoTasks: 800 / 1130)
 
 
-def fetch_data(ticker: str, period: str, interval: str) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)
-    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2y", "3y")."""
+def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool = False) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)
+    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2y", "3y").
+    keep_blank_close: keep the newest bar when Yahoo has no Close for it yet (just after the close; the app fills it,
+    quotes.today_candle)."""
     from datetime import date, timedelta
     import yfinance as yf
     today = date.today()
@@ -347,7 +349,9 @@ def fetch_data(ticker: str, period: str, interval: str) -> pd.DataFrame:     # n
                                    interval=interval, auto_adjust=False)
     if df.empty:
         raise RuntimeError(f"No data returned for {ticker} ({interval}).")
-    df = adjust(df)[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    df = adjust(df)[["Open", "High", "Low", "Close", "Volume"]]
+    keep = df[["Open", "High", "Low"]].notna().all(axis=1) & (df["Close"].notna() | (keep_blank_close & (df.index == df.index[-1])))
+    df = df[keep].fillna({"Volume": 0.0})
     df.index = pd.to_datetime(df.index).tz_localize(None)
     return df
 

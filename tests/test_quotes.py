@@ -1,0 +1,56 @@
+"""Today's candle the stdist way (owner, 2026-12-21): Tradier, else Yahoo with its blank close filled."""
+from datetime import datetime
+
+import pandas as pd
+
+import quotes
+
+NOW = datetime(2026, 12, 21, 19, 0, tzinfo=quotes.NY)          # Monday, after the close
+
+
+def _daily(blank=True):
+    idx = pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-21"])
+    return pd.DataFrame({"Open": [14.0, 14.77, 15.23], "High": [14.93, 15.41, 17.55], "Low": [13.9, 14.67, 15.07],
+                         "Close": [14.8, 15.12, float("nan") if blank else 17.4], "Volume": [393900, 1954600, 1586361.0]},
+                        index=idx)
+
+
+class _R:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+
+def test_blank_close_filled_from_yahoo_price(monkeypatch):
+    monkeypatch.delenv("TRADIER_TOKEN", raising=False)
+    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
+    monkeypatch.setattr(quotes, "_secret", lambda n: None)
+    monkeypatch.setattr(quotes, "yahoo_price", lambda t: 17.49)
+    df = quotes.today_candle("LYNX", _daily(), NOW)
+    assert df.index[-1] == pd.Timestamp("2026-12-21") and df["Close"].iloc[-1] == 17.49 and df["Volume"].iloc[-1] == 1586361
+    monkeypatch.setattr(quotes, "yahoo_price", lambda t: None)       # nothing to fill it with: dropped, as before
+    assert quotes.today_candle("LYNX", _daily(), NOW).index[-1] == pd.Timestamp("2026-12-18")
+
+
+def test_tradier_first_then_finnhub(monkeypatch):
+    keys = {"TRADIER_TOKEN": "t", "FINNHUB_API_KEY": "f"}
+    monkeypatch.setattr(quotes, "_secret", lambda n: keys.get(n))
+    ms = int(NOW.timestamp() * 1000)
+    trad = {"quotes": {"quote": {"open": 15.2, "high": 17.6, "low": 15.0, "last": 17.5, "volume": 1600000, "trade_date": ms}}}
+    get = lambda url, **k: _R(trad if "tradier" in url else {"c": 17.3, "t": int(NOW.timestamp())})
+    df = quotes.today_candle("LYNX", _daily(), NOW, get)
+    assert list(df.iloc[-1]) == [15.2, 17.6, 15.0, 17.5, 1600000] and len(df) == 3
+    trad["quotes"]["quote"]["trade_date"] = ms - 3 * 86400000    # an old quote: not a candle; Finnhub's close then
+    df = quotes.today_candle("LYNX", _daily(), NOW, get)
+    assert df["Close"].iloc[-1] == 17.3 and df["High"].iloc[-1] == 17.55
+    assert quotes.today_candle("LYNX", _daily(blank=False), NOW, get)["Close"].iloc[-1] == 17.4   # Yahoo's own close kept
+
+
+def test_week_rebuilt_from_its_days():
+    days = _daily(blank=False)
+    wk = pd.DataFrame({"Open": [14.0, 15.23], "High": [15.41, 16.0], "Low": [13.9, 15.0], "Close": [15.12, float("nan")],
+                       "Volume": [3e6, 1e6]}, index=pd.to_datetime(["2026-12-15", "2026-12-21"]))
+    out = quotes.week_from_days(wk, days)
+    assert list(out.iloc[-1]) == [15.23, 17.55, 15.07, 17.4, 1586361.0] and out.iloc[0]["Close"] == 15.12
