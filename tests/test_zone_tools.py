@@ -181,7 +181,7 @@ def test_price_inside_a_zone_keeps_its_side_dashed():
     """Owner, 2026-12-18 (META 710-715): price came up into yesterday's supply zone: still supply (red), dashed."""
     z = dict(kind="H", low=710.0, high=715.0, wicks=2, points=3, tips=2, bases=1, ign=False)
     up = wb.classify([z], 712.0, 705.0, closes=[700.0, 705.0, 712.0])[0]
-    assert up["side"] == "Supply" and up["color"] == wb.SUPPLY_COLOR and up["broken"] and up["inside"]
+    assert up["side"] == "Supply" and up["color"] == wb.SUPPLY_COLOR and not up["broken"] and up["inside"]   # solid (owner, 2026-12-22)
     assert "price inside the supply zone" in up["label"] and "2 tips + 1 base)" in up["label"]
     down = wb.classify([z], 714.9, 720.0, closes=[725.0, 720.0, 714.9])[0]
     assert down["side"] == "Demand" and down["color"] == wb.DEMAND_COLOR and down["inside"]
@@ -283,3 +283,16 @@ def test_pushed_back_out_of_a_zone_is_not_a_break():
     assert (b["side"], b["broken"], b["breakout"], b["color"]) == ("Demand", False, "", wb.DEMAND_COLOR)
     assert wb.classify([z], 7309.98, 7349.16, closes=[7420.0, 7349.16, 7309.98])[0]["breakout"] == "down"    # through it
     assert wb.classify([z], 7410.0, 7390.0, closes=[7300.0, 7390.0, 7410.0])[0]["breakout"] == "up"
+
+
+def test_support_resistance_inside_is_named_by_where_price_came_from():
+    """Owner, 2026-12-22: the same rule for the shaded support / resistance zones, not the zone's middle."""
+    import numpy as np
+    import pandas as pd
+    z = {"low": 95.0, "high": 97.0, "mid": 96.0, "score": 1.0, "type": "?", "note": "price inside zone"}
+    def kind(*closes):
+        df = pd.DataFrame({k: np.array(closes, float) for k in ("Open", "High", "Low", "Close")},
+                          index=pd.bdate_range("2026-01-05", periods=len(closes)))
+        return wb.build_zones_retiring(lambda d, w, m: [dict(z)], df, 1, 6, None)[0]["type"]
+    assert kind(99, 98, 95.2) == "Support" and kind(93, 94, 96.8) == "Resistance"
+    assert kind(95.5, 96, 96.8) == "?" and kind(99, 98, 98) == "?"      # no close outside it; not inside: the script's own name

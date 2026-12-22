@@ -28,7 +28,7 @@ bullish, orange while bearish; TradingView's rule, the same as stdist), all on t
 * **Textbook** (dotted blue / orange, `zone_tools.txtbook_zones`): a base of 1-6 small-body candles, then a departure of
   one 1.5 ATR candle or 2-3 strong candles of one colour moving 1.5 ATR together; distal edge at the base's far wick,
   proximal at its near body edge; never today's (maybe still forming) candle as the departure; RBR / DBR / RBD / DBD; departure volume of 1.2x or more is named; fresh or tested once.
-* Below the last close is demand, above it supply; a zone price broke through today, or is inside, is dashed and keeps the
+* Below the last close is demand, above it supply; a zone price broke through today is dashed (one price is still inside stays solid) and keeps the
   side it came from. A zone too close to the next one for its label is a thick line with the label above it; a textbook label that would hit a supply / demand label goes over its box. A supply zone
   the last close broke above, or a demand zone it broke below (today on daily, this week on weekly; supply / demand and
   textbook), blinks, box or line (`charts.BLINK_CSS`).

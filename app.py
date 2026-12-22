@@ -26,7 +26,7 @@ that line up within the <i>Connect</i> distance (x ATR). Close zones join into o
 Labels count tips, bases, rejections, supports and visits.</p>
 <p><b>Textbook</b> (dotted blue / orange): a base of 1 to 6 small candles left by a strong move of 1.5 ATR or more
 (RBR, DBR, RBD, DBD).</p>
-<p>A <b>dashed</b> zone is one price broke through today (this week on the weekly chart) or is inside; a
+<p>A <b>dashed</b> zone is one price broke through today (this week on the weekly chart); one price is still inside stays solid; a
 <b>blinking</b> one is a breakout. Labels are short: point at one for its full description.</p>
 <h5>Volume</h5>
 <p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for

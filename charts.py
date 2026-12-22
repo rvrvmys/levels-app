@@ -137,11 +137,11 @@ RIGHT_MARGIN = 12                             # the support / resistance labels 
 def short_label(z: dict) -> str:
     """A zone's short label on the chart (owner, 2026-12-20: the long ones wasted the right side); the full label shows
     when the pointer is on it. 'Res 241.04–244.93', 'Supply 170.14–171.61', 'Txt supply DBD 199.81–208.81'; a zone broken
-    today / this week or with price inside gets a '*'."""
+    today / this week gets a '*' (not one with price inside; owner, 2026-12-22)."""
     rng = f"{z['low']:.2f}–{z['high']:.2f}"
     if "type" in z:                                                   # support / resistance (spy_qqq_levels)
         return f"{'Sup' if z['type'] == 'Support' else 'Res'} {rng}"
-    star = "*" if z.get("breakout") or z.get("inside") or z.get("broken") else ""
+    star = "*" if z.get("breakout") or z.get("broken") else ""
     if "pattern" in z:                                                # textbook (zone_tools.txtbook_zones)
         return f"Txt {z['kind']} {z['pattern']} {rng}{star}"
     return f"{z.get('side', 'Zone')} {rng}{star}"                     # supply / demand (zone_tools.classify)
@@ -243,7 +243,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for tz, (ty, tanchor) in zip(txt_zones or [], spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
-                                                                dash="dash" if tz.get("inside") or tz.get("breakout") else "dot"))   # dashed: price inside / broken
+                                                                dash="dash" if tz.get("breakout") else "dot"))   # dashed: broken
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]

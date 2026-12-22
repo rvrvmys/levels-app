@@ -109,3 +109,12 @@ def test_supertrend_flips_with_the_trend():
     assert st["trend"].iloc[:10].isna().all()
     assert st["trend"].iloc[35] == 1 and st["supertrend"].iloc[35] < c[35]        # bull: line under price
     assert st["trend"].iloc[-1] == -1 and st["supertrend"].iloc[-1] > c[-1]       # bear: line over price
+
+
+def test_a_zone_with_price_inside_is_solid_with_its_usual_label():
+    """Owner, 2026-12-22: dashed (and '*') only once a close went all the way through; still inside: solid, same label."""
+    z = dict(low=100.0, high=104.0, x0=pd.Timestamp("2026-01-02"), ign=False, wicks=3, tips=2, bases=1, sbars=0)
+    inside = wb.classify([z], 101.0, 98.0, closes=[97.0, 98.0, 101.0])[0]
+    through = wb.classify([z], 105.0, 101.0, closes=[98.0, 101.0, 105.0])[0]
+    assert (inside["side"], inside["broken"]) == ("Supply", False) and charts.short_label(inside) == "Supply 100.00–104.00"
+    assert (through["side"], through["broken"]) == ("Supply", True) and charts.short_label(through) == "Supply 100.00–104.00*"

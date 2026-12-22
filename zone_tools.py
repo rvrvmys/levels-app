@@ -288,6 +288,19 @@ def _connects(b: dict, side: str = "") -> str:
             + (f", visited {v} time{'s' if v != 1 else ''}" if v else ""))
 
 
+def came_from(closes, low: float, high: float) -> str | None:
+    """Which side price came from into the zone low-high: "below" / "above", the side of the last of these closes (oldest
+    first, up to the one before the judged bar) that was outside it; None when none was. The one rule for a zone's side
+    and for what a break is (owner, 2026-12-22): from below it is supply / resistance and only a close above it breaks
+    it; from above it is demand / support and only a close below it does. Back out the way it came: the zone held."""
+    for x in reversed(list(closes)):
+        if x < low:
+            return "below"
+        if x > high:
+            return "above"
+    return None
+
+
 def classify(sd_zones: list[dict], close: float, prev_close: float | None = None, unit: str = "today",
              closes=None) -> list[dict]:
     """Below the last close: demand (black). Above it: supply (red). A zone the close is inside: see below.
@@ -297,7 +310,8 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
     name too, "Supply ... - supply zone broken today", until the next bar (owner, 2026-12-21). unit names
     the bar in the label: "today" on a daily chart, "this week" on a weekly one (prev_close is then last week's close).
     Price inside a zone (owner, 2026-12-18): it keeps the side it had before price came in (from below: supply, from
-    above: demand), drawn dashed, until a close goes through it; closes (the chart's closes, oldest first) find the last
+    above: demand), drawn solid with its usual label (owner, 2026-12-22: dashed only once a close is all the way through)
+    until a close goes through it; closes (the chart's closes, oldest first) find the last
     close outside the zone, else prev_close, else the zone's middle decides. The same close tells a break from a
     rejection when the close before was inside the zone: up from below into it and back down is supply that held, not a
     demand zone broken (owner, 2026-12-22: SPX, a gap down from inside), and the mirror for demand."""
@@ -305,17 +319,16 @@ def classify(sd_zones: list[dict], close: float, prev_close: float | None = None
     hist = [float(x) for x in closes][:-1] if closes is not None else ([prev_close] if prev_close is not None else [])
     for b in sd_zones:
         inside = b["low"] <= close <= b["high"]
-        before = next((x for x in reversed(hist) if not b["low"] <= x <= b["high"]), None)
-        if inside and before is not None:
-            side = "Supply" if before < b["low"] else "Demand"
-            out.append(dict(b, side=side, color=SUPPLY_COLOR if side == "Supply" else DEMAND_COLOR, broken=True, inside=True,
+        came = came_from(hist, b["low"], b["high"])
+        if inside and came:
+            side = "Supply" if came == "below" else "Demand"
+            out.append(dict(b, side=side, color=SUPPLY_COLOR if side == "Supply" else DEMAND_COLOR, broken=False, inside=True,
                             label=f"{side} {b['low']:.2f}–{b['high']:.2f} ({_connects(b, side)}{', ignition' if b['ign'] else ''})"
                                   f" - price inside the {side.lower()} zone"))
             continue
         demand = (b["low"] + b["high"]) / 2 <= close
-        came = prev_close if before is None else before                           # where price came from
-        up = prev_close is not None and came <= b["high"] < close          # supply zone broken today (demand from the next bar)
-        down = prev_close is not None and came >= b["low"] > close         # demand zone broken today (supply from the next bar)
+        up = prev_close is not None and came != "above" and close > b["high"]    # supply zone broken today (demand from the next bar)
+        down = prev_close is not None and came != "below" and close < b["low"]   # demand zone broken today (supply from the next bar)
         broken = up or down
         color = SUPPLY_COLOR if up else DEMAND_COLOR if down else DEMAND_COLOR if demand else SUPPLY_COLOR
         side = "Supply" if up else "Demand" if down else "Demand" if demand else "Supply"   # broken this bar: keeps its
@@ -451,6 +464,18 @@ def crossings(closes: np.ndarray, low: float, high: float) -> int:
 
 
 def build_zones_retiring(given_build_zones, df: pd.DataFrame, window: int, max_zones: int, retire: int | None = RETIRE_CROSSINGS):
+    """_build_zones_retiring's zones, one the price is inside named by where price came from (came_from; owner, 2026-12-22:
+    the same rule as the supply / demand zones): from below resistance, from above support; the script's own name (by the
+    zone's middle) when no close shown was outside it. Which zones are drawn does not change."""
+    closes = df["Close"].to_numpy(float)
+    out = []
+    for z in _build_zones_retiring(given_build_zones, df, window, max_zones, retire):
+        came = came_from(closes[:-1], z["low"], z["high"]) if z["low"] <= closes[-1] <= z["high"] else None
+        out.append(dict(z, type="Resistance" if came == "below" else "Support") if came else z)
+    return out
+
+
+def _build_zones_retiring(given_build_zones, df: pd.DataFrame, window: int, max_zones: int, retire: int | None = RETIRE_CROSSINGS):
     """The script's build_zones (`given_build_zones`) without the zones price went straight through `retire` times since their
     last pivot; the same choice of the strongest (half each side of the price) over the zones left. Each zone also gets
     "flipped": crossed once since its last pivot. retire None keeps every zone, as the script was given."""
