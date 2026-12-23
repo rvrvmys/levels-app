@@ -2,14 +2,14 @@
 """
 SPY / QQQ support & resistance zone analyzer.
 
-  * Daily chart  -> last 1 year of daily candles
-  * Weekly chart -> last 2 years of weekly candles
+  * Daily chart  -> last 18 months of daily candles
+  * Weekly chart -> last 2.5 years of weekly candles
   * Zones are found from swing highs/lows (pivots), clustered by price,
     and drawn as light bands:
         green = support    (zone below the current price)
         red   = resistance (zone above the current price)
-  * SMA(21) blue, SMA(50) black, SMA(200) orange (daily only; weekly
-    uses weekly closes and skips the 200)
+  * SMA(21) blue, SMA(50) black, SMA(200) orange (weekly: of
+    weekly closes)
   * One PNG per ticker (daily on top, weekly below). No text output.
 
 Usage:
@@ -35,20 +35,20 @@ from matplotlib.patches import Rectangle
 # --------------------------------------------------------------------------
 TIMEFRAMES = {
     "Daily": {
-        "display_years": 1,   # what is shown on the chart (and used for zones)
-        "fetch_period": "2y", # extra history so SMA(200) is valid across the chart
+        "display_months": 18, # what is shown on the chart (and used for zones)
+        "fetch_period": "2.5y",   # extra history so SMA(200) is valid across the chart
         "interval": "1d",
         "pivot_window": 5,    # bars on each side that must be lower/higher
         "max_zones": 6,
         "smas": [21, 50, 200],
     },
     "Weekly": {
-        "display_years": 2,
-        "fetch_period": "3y", # extra history so SMA(50) is valid across the chart
+        "display_months": 30,
+        "fetch_period": "6.5y",   # 200 weeks before the first bar shown, so SMA(200) is valid across the chart (owner, 2026-12-23)
         "interval": "1wk",
         "pivot_window": 3,
         "max_zones": 6,
-        "smas": [21, 50],     # weekly 200 skipped (not enough data)
+        "smas": [21, 50, 200],
     },
 }
 
@@ -93,8 +93,8 @@ def synthetic_data(ticker: str, period: str, interval: str) -> pd.DataFrame:
     """Random-walk OHLC data so the script can be tested without internet."""
     import zlib
     weekly = interval == "1wk"
-    years = int(period.rstrip("y"))
-    n = years * (52 if weekly else 252)
+    years = float(period.rstrip("y"))
+    n = int(years * (52 if weekly else 252))
     freq = "W-FRI" if weekly else "B"
     rng = np.random.default_rng(zlib.crc32(f"{ticker}{interval}".encode()))
     start = 560.0 if ticker == "SPY" else 480.0
@@ -259,7 +259,7 @@ def prepare(df: pd.DataFrame, cfg) -> pd.DataFrame:
     df = df.copy()
     for length in cfg["smas"]:
         df[f"SMA{length}"] = df["Close"].rolling(length).mean()
-    start = df.index[-1] - pd.DateOffset(years=cfg["display_years"])
+    start = df.index[-1] - pd.DateOffset(months=cfg["display_months"])
     return df[df.index > start]
 
 
@@ -268,7 +268,7 @@ def prepare(df: pd.DataFrame, cfg) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(
-        description="Daily (1Y) and weekly (2Y) support/resistance zone charts with SMAs")
+        description="Daily (18 months) and weekly (2.5 years) support/resistance zone charts with SMAs")
     parser.add_argument("tickers", nargs="*", default=["SPY", "QQQ"],
                         help=f"1 to {MAX_TICKERS} ticker symbols (default: SPY QQQ)")
     parser.add_argument("--outdir", default="charts", help="folder for the PNG charts")
@@ -309,7 +309,7 @@ def main():
                    Rectangle((0, 0), 1, 1, color=RESIST_COLOR, alpha=0.6)]
         fig.legend(handles, ["Support zone", "Resistance zone"],
                    loc="upper right", fontsize=9)
-        fig.suptitle(f"{ticker} – Daily (1Y) & Weekly (2Y) Key Zones", fontsize=14)
+        fig.suptitle(f"{ticker} – Daily (18M) & Weekly (2.5Y) Key Zones", fontsize=14)
         fig.tight_layout(rect=(0, 0, 1, 0.96))
         fig.savefig(os.path.join(args.outdir, f"{ticker}_zones.png"), dpi=130)
 
@@ -334,17 +334,17 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
 
 # Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
 # saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
-FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2y" -> 800 days back, "3y" -> 1165 (AutoTasks: 800 / 1130)
+FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2.5y" -> 982 days back, "6.5y" -> 2442
 
 
 def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool = False) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)
-    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2y", "3y").
+    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2.5y").
     keep_blank_close: keep the newest bar when Yahoo has no Close for it yet (just after the close; the app fills it,
     quotes.today_candle)."""
     from datetime import date, timedelta
     import yfinance as yf
     today = date.today()
-    start = today - timedelta(days=int(period.rstrip("y")) * FETCH_DAYS_PER_YEAR + FETCH_EXTRA_DAYS)
+    start = today - timedelta(days=int(float(period.rstrip("y")) * FETCH_DAYS_PER_YEAR) + FETCH_EXTRA_DAYS)
     df = yf.Ticker(ticker).history(start=start.isoformat(), end=(today + timedelta(days=2)).isoformat(),
                                    interval=interval, auto_adjust=False)
     if df.empty:

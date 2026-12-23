@@ -69,3 +69,15 @@ def test_fetch_uses_dates_not_period(monkeypatch):
     assert "period" not in seen and seen["interval"] == "1d" and seen["auto_adjust"] is False
     assert (date.today() - date.fromisoformat(seen["start"])).days == 800
     assert date.fromisoformat(seen["end"]) > date.today() and len(df) == 3
+
+
+def test_the_200_line_covers_the_whole_chart_daily_and_weekly():
+    """Daily shows 18 months, weekly 2.5 years, each with a full SMA 200 (owner, 2026-12-23: the weekly had none)."""
+    assert [(c["display_months"], 200 in c["smas"]) for c in lv.TIMEFRAMES.values()] == [(18, True), (30, True)]
+    for cfg in lv.TIMEFRAMES.values():
+        days = int(float(cfg["fetch_period"].rstrip("y")) * lv.FETCH_DAYS_PER_YEAR) + lv.FETCH_EXTRA_DAYS
+        idx = pd.date_range(end="2026-12-23", start=pd.Timestamp("2026-12-23") - pd.Timedelta(days=days), freq="B" if cfg["interval"] == "1d" else "W-MON")
+        idx = idx[~idx.isin(idx[::25])] if cfg["interval"] == "1d" else idx          # about 10 holidays a year
+        c = pd.Series(range(1, len(idx) + 1), index=idx, dtype=float)
+        shown = lv.prepare(pd.DataFrame({k: c for k in ("Open", "High", "Low", "Close", "Volume")}), cfg)
+        assert shown["SMA200"].notna().all() and shown.index[0] < pd.Timestamp("2026-12-23") - pd.DateOffset(months=cfg["display_months"]) + pd.Timedelta(days=8)

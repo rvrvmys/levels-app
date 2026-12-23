@@ -1,6 +1,6 @@
 # Supply / demand levels
 
-Enter a ticker, see the daily (1Y) and weekly (2Y) chart with supply / demand, textbook and support / resistance zones.
+Enter a ticker, see the daily (18 months) and weekly (2.5 years) chart with supply / demand, textbook and support / resistance zones.
 `spy_qqq_levels.py` is the original script, unchanged apart from removing the AutoTasks report block and downloading dividend-adjusted bars (Adj Close / Close, as TradingView with ADJ on) by start / end dates, not `period=` (Yahoo can serve those a session behind; glue block at the end); `app.py` is the page. Tests: `pytest tests`.
 
 Run locally: `pip install -r requirements.txt && streamlit run app.py`
@@ -9,8 +9,9 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 
 ## Zones on the chart (updated 2026-12-20)
 
-For the ticker typed, the page draws interactive daily (1Y) and weekly (2Y) candlestick charts. Zones are found only in
-the bars the chart shows (daily: the last year, weekly: the last two years); the extra history fetched is for the SMAs and ATR.
+For the ticker typed, the page draws interactive daily (18 months) and weekly (2.5 years; owner, 2026-12-23, were 1 and 2 years) candlestick charts. Zones are found only in
+the bars the chart shows (daily: the last 18 months, weekly: the last 2.5 years). Older bars are downloaded only for the lines and ATR: daily 2.5 years, weekly 6.5 years,
+because a 200-week average needs almost 4 years before the first candle shown.
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit
 app Settings -> Secrets), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
 (`FINNHUB_API_KEY`) or Yahoo's last price (`quotes.py`). History is
@@ -24,8 +25,8 @@ Read-only*). Without it, or when a file ends too early, Yahoo's bars are used an
 The code is `pricefeed.py`, the same file as in AutoTasks (`common/`), IndexStrats and portMonitor: change it in AutoTasks and run
 `python -m common.sync_pricefeed` there. The rules, the same for every app, are in AutoTasks' `PRICE_DATA_RULES.md` (https://github.com/rvrvmys/AutoTasks/blob/main/PRICE_DATA_RULES.md); `tests/test_pricefeed_copy.py` fails when the copies differ.
 Candle hover: `OHL: o, h, l`, `C: close ▲/▼ %` (green / red, from the previous close), `Rel Vol: 1.35x; dd/mm/yy`.
-Lines: EMA 9 (light green), SMA 21 (purple), SMA 50 (black), SMA 200 (light blue) and Supertrend(10, 4) (cyan while
-bullish, orange while bearish; TradingView's rule, the same as stdist), all on the full history.
+Lines: EMA 9 (light green), SMA 21 (purple), SMA 50 (black), SMA 200 (light blue) and Supertrend(10, 4) (dark green while
+bullish, dark red while bearish; TradingView's rule, the same as stdist), all on the full history.
 
 * **Support / resistance** (green / red bands): the swing zones from `spy_qqq_levels.py` (unchanged).
 * **Supply / demand** (black / red boxes, `zone_tools.supply_demand_zones`): 3 or more candle wick tips and body edges

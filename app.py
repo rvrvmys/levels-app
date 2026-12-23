@@ -1,4 +1,4 @@
-"""Streamlit page: enter a ticker, get interactive daily (1Y) and weekly (2Y) candlestick charts with the swing
+"""Streamlit page: enter a ticker, get interactive daily (18 months) and weekly (2.5 years) candlestick charts with the swing
 support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zones (zone_tools.py) drawn over them."""
 import importlib
 import warnings
@@ -165,7 +165,7 @@ for df in data.values():                               # a day of prices nobody 
 
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
-    head.markdown(f"<div class='lvsub'>{tf} ({'1 year' if tf == 'Daily' else '2 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
+    head.markdown(f"<div class='lvsub'>{tf} ({'18 months' if tf == 'Daily' else '2.5 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
     pct = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
                             help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:

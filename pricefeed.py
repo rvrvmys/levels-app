@@ -581,7 +581,7 @@ def _from_file(t: str, df: pd.DataFrame, start: date | None, through: date, toke
     adjusted = y["Adj Close"].where(y["Adj Close"] > 0, y["Close"]) if "Adj Close" in y else y["Close"]
     factor, rows, wrong = adjusted / y["Close"], {}, ""
     if book is not None:
-        book = book[(book.index >= (y.index[0] if len(y) else pd.Timestamp(start or idx.min().date()))) & (book.index <= pd.Timestamp(through))]
+        book = book[(book.index >= pd.Timestamp(start or (y.index[0] if len(y) else idx.min().date()))) & (book.index <= pd.Timestamp(through))]
         ratio = (adjusted / book["Close"]).dropna()
         if len(ratio) < len(y) // 2:
             said, book = "updateHistData's file has too few of the days: Yahoo's bars are used", book[:0]
@@ -657,7 +657,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
     """Check Yahoo's daily bars as traded ({ticker: Open, High, Low, Close, Volume and maybe Adj Close}) for every session up to
     through (yesterday, New York) and find the missing ones. Returns ({ticker: {day: row with Adj Close}}, Report): the rows to put in
     (put()). start: the first day asked for; with first_trade (yahoo_first_trade) a history that starts later than both is an
-    error. fill=False only checks. path: the file of filled bars. history: SPY's and QQQ's finished days from HISTORY_FILES (rows for all
+    error, and a few days missing right at the start are looked for like any other. fill=False only checks. path: the file of filled bars. history: SPY's and QQQ's finished days from HISTORY_FILES (rows for all
     of them are returned); file_token: reads those files from GitHub where there is no IndexStrats folder."""
     through = through or ny_today() - timedelta(days=1)
     ours = [t for t in bars if history and fill and t in HISTORY_FILES]
@@ -686,13 +686,20 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
     for t in set(names) & set(FOREIGN):                           # Yahoo leaves out India's Saturday sessions
         days_of[t] = [d for d in days_of[t] if d.weekday() < 5]
     need = {t: got for t in names if (got := lacking(bars[t], days_of[t], kind(t) == "stock"))}
+    edge = set()                                                  # days Yahoo lacks right at the start of the range asked for
     if start and first_trade:
-        late = [t for t in names if kind(t) == "stock" and (firsts[t] - start).days > 10]
+        ahead = {t: [d for d in sessions(max(start, oldest) if t in FOREIGN else start, firsts[t] - timedelta(days=1), FOREIGN.get(t, "XNYS"))[0]
+                     if d.weekday() < 5] for t in names if firsts[t] > start}
+        late = [t for t, ds in ahead.items() if ds and (kind(t) == "stock" or len(ds) <= 7)]
         _load(path)
         known = len(_listed)
         rep.short = _too_short(late, firsts, start, first_trade)
         if len(_listed) > known:
             _save(path)
+        for t in late:
+            if t not in rep.short and _listed.get(t) and (ds := [d for d in ahead[t] if d >= _listed[t]]):
+                edge |= {(t, d) for d in ds}
+                need[t] = {**dict.fromkeys(ds, "missing"), **need.get(t, {})}
     if not need:
         return book, rep
     rep.lacking = {t: [d for d, why in ds.items() if why == "missing"] for t, ds in need.items()}
@@ -711,6 +718,8 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
                 f = (factor.get((t, d)) or _factor(bars[t], d, lambda t=t: dividends(t)))[0]
                 out.setdefault(t, {})[d] = {**{k: row[k] for k in FIELDS}, "Adj Close": row["Close"] * f}
                 rep.filled[t, d] = row["src"]
+            elif not row and (t, d) in edge and answered and kind(t) == "stock":
+                pass                                              # Yahoo's first trade is a few days early for some: nobody traded it yet
             elif not row and why == "missing" and exact:
                 rep.errors.setdefault(t, []).append(d)
             elif not row and why == "no volume":                  # nobody to ask: an unchanged price is a day without a trade

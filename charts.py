@@ -97,7 +97,7 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
 
 
 ST_PERIOD, ST_MULT = 10, 4.0                  # Supertrend(10, 4) (owner, 2026-12-21), the stdist rule (AutoTasks stdist/core.py)
-ST_BULL, ST_BEAR = "#00BCD4", "#FF6D00"      # cyan bull line, orange bear line
+ST_BULL, ST_BEAR = "#1B5E20", "#B71C1C"      # dark green bull line, dark red bear line (owner, 2026-12-23; were cyan / orange)
 
 
 def supertrend(df: pd.DataFrame, period: int = ST_PERIOD, multiplier: float = ST_MULT) -> pd.DataFrame:
@@ -204,7 +204,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=length if isinstance(length, str) else f"SMA({length})",   # "EMA(9)" comes by name
                                  line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
-    if "ST" in df.columns and df["ST"].notna().any():   # Supertrend(10, 4): cyan while bull, orange while bear (owner, 2026-12-21)
+    if "ST" in df.columns and df["ST"].notna().any():   # Supertrend(10, 4): dark green while bull, dark red while bear
         for side, col, name in ((1, ST_BULL, "Supertrend bull"), (-1, ST_BEAR, "Supertrend bear")):
             y = df["ST"].where(df["STtrend"] == side)
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
