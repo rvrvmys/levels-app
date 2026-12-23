@@ -131,7 +131,12 @@ def supertrend(df: pd.DataFrame, period: int = ST_PERIOD, multiplier: float = ST
 
 
 HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
-RIGHT_MARGIN = 12                             # the support / resistance labels sit inside their bands now (owner, 2026-12-20; was 95-210 px of labels)
+RIGHT_MARGIN = 12                             # without supply / demand labels: the support / resistance labels sit inside their bands (owner, 2026-12-20; was 95-210 px of labels)
+
+
+def right_margin(sd_zones: list[dict]) -> int:
+    """Pixels right of the candles: room for the supply / demand labels, so they never cover a candle (owner, 2026-12-23)."""
+    return max([RIGHT_MARGIN] + [round(len(short_label(z)) * 5.7) + 12 for z in sd_zones])
 
 
 def short_label(z: dict) -> str:
@@ -209,7 +214,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             y = df["ST"].where(df["STtrend"] == side)
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
                                      line=dict(color=col, width=1.6), hoverinfo="skip"))
-    pad_days = 60 if weekly else 12
+    pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
     for z in zones:
         support = z["type"] == "Support"
@@ -237,7 +242,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                           fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
             y, anchor = hl["high"], "bottom"
         taken.append((y, y + label_h))
-        fig.add_annotation(x=end, xref="x", xanchor="right", y=y, yref="y", yanchor=anchor, showarrow=False,
+        fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
     spots = txt_label_spots(taken, txt_zones or [], label_h)
     for tz, (ty, tanchor) in zip(txt_zones or [], spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
@@ -249,7 +254,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]
     y_full = [lo - span * 0.04, hi + span * 0.04]
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=RIGHT_MARGIN, t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin(sd_zones), t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=x_full,
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -270,11 +275,11 @@ ZOOM_STEPS = {"daily": (6, 12), "weekly": (12, 24)}      # months a double click
 
 def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
     """The x ranges a double click goes through, the whole chart (the opening view) last. A step that a young ticker's history
-    does not fill is left out."""
+    does not fill, or that is nearly all of it, is left out."""
     out = []
     for months in ZOOM_STEPS["weekly" if weekly else "daily"]:
         start = x[-1] - pd.DateOffset(months=months)
-        if x[0] <= start:
+        if x[0] <= start - pd.Timedelta(days=20):
             out.append([x[x > start][0] - pd.Timedelta(days=1), x_full[1]])
     return out + [x_full]
 
@@ -328,9 +333,12 @@ _JS = r"""
   }
   gd.on("plotly_doubleclick", function(){
     var fl = gd._fullLayout, cur = fl.xaxis.range, near = function(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; };
-    var at = Math.abs(fl.yaxis._length - LP0) < 2 ? XS.findIndex(function(r){ return near(cur[0], r[0]) && near(cur[1], r[1]); }) : -1;
+    var yOf = function(k){ return k === XS.length - 1 ? Y0.slice() : fitY(ts(XS[k][0]), ts(XS[k][1])); }, yr = fl.yaxis.range;
+    var at = Math.abs(fl.yaxis._length - LP0) < 2 ? XS.findIndex(function(r, i){
+      var y = yOf(i), tol = (y[1] - y[0]) * 0.03;                  // a price axis stretched by hand is another view too
+      return near(cur[0], r[0]) && near(cur[1], r[1]) && Math.abs(yr[0] - y[0]) < tol && Math.abs(yr[1] - y[1]) < tol; }) : -1;
     var k = at < 0 ? XS.length - 1 : (at + 1) %% XS.length, r = XS[k];
-    var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": k === XS.length - 1 ? Y0.slice() : fitY(ts(r[0]), ts(r[1]))});
+    var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
     busy = true; Plotly.relayout(gd, upd).then(done, done);
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the

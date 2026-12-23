@@ -104,6 +104,8 @@ def test_double_click_steps():
             assert 0 <= (s[0] - (x[-1] - pd.DateOffset(months=m))).days <= 7
     x = pd.date_range("2026-04-01", "2026-12-23", freq="B")        # listed 9 months ago: 6 months, then all
     assert len(charts.zoom_steps(x, [x[0], x[-1]], False)) == 2
+    x = pd.date_range("2025-12-16", "2026-12-23", freq="B")        # just over a year: "12 months" is the whole chart already
+    assert len(charts.zoom_steps(x, [x[0], x[-1]], False)) == 2
     assert charts.zoom_steps(x[-20:], [x[-20], x[-1]], False) == [[x[-20], x[-1]]]
 
 
@@ -124,3 +126,13 @@ def test_a_zone_with_price_inside_is_solid_with_its_usual_label():
     through = wb.classify([z], 105.0, 101.0, closes=[98.0, 101.0, 105.0])[0]
     assert (inside["side"], inside["broken"]) == ("Supply", False) and charts.short_label(inside) == "Supply 100.00–104.00"
     assert (through["side"], through["broken"]) == ("Supply", True) and charts.short_label(through) == "Supply 100.00–104.00*"
+
+
+def test_supply_demand_labels_have_their_own_space():
+    """They covered the newest candles (owner, 2026-12-23)."""
+    df = pd.DataFrame({c: 100.0 for c in ("Open", "High", "Low", "Close", "Volume")}, index=pd.date_range("2026-01-01", periods=60, freq="B"))
+    zone = dict(side="Supply", low=6789.12, high=6801.22, x0=df.index[5], color="#D32F2F", label="Supply 6789.12-6801.22 (3x)")
+    fig = charts.build_figure(df, "T", [], [zone], {}, False, 800)
+    a = fig.layout.annotations[0]
+    assert (a.xref, a.x, a.xanchor) == ("paper", 1, "left") and fig.layout.margin.r >= 5.5 * len(a.text)
+    assert charts.build_figure(df, "T", [], [], {}, False, 800).layout.margin.r == charts.RIGHT_MARGIN
