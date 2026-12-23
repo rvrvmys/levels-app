@@ -44,6 +44,8 @@ def test_tradier_first_then_finnhub(monkeypatch):
     assert quotes.tradier_quote("BRK-B", NOW.date(), get)["volume"] == 1600000 and asked == [{"symbols": "BRK.B"}]    # Tradier's spelling
     df = quotes.today_candle("LYNX", _daily(), NOW, get)
     assert list(df.iloc[-1]) == [15.2, 17.6, 15.0, 17.5, 1600000] and len(df) == 3
+    trad["quotes"]["quote"]["close"] = 17.45                    # after the close: the official one, not the last trade
+    assert quotes.today_candle("LYNX", _daily(), NOW, get)["Close"].iloc[-1] == 17.45
     trad["quotes"]["quote"]["trade_date"] = ms - 3 * 86400000    # an old quote: not a candle; Finnhub's close then
     df = quotes.today_candle("LYNX", _daily(), NOW, get)
     assert df["Close"].iloc[-1] == 17.3 and df["High"].iloc[-1] == 17.55

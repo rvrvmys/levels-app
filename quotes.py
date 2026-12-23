@@ -57,6 +57,8 @@ def tradier_quote(ticker: str, session, get=None) -> dict | None:
     if datetime.fromtimestamp(q["trade_date"] / 1000, NY).date() != session:   # yesterday's quote before the open: no candle
         return None
     o, h, low, last = (q.get(k) for k in ("open", "high", "low", "last"))
+    if _ok(q.get("close"), last) and abs(q["close"] / last - 1) <= 0.01:     # the official close, set once the session is over
+        last = q["close"]
     if not _ok(o, h, low, last):
         return None
     return {"open": float(o), "high": float(h), "low": float(low), "price": float(last), "volume": float(q.get("volume") or 0)}
