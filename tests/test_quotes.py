@@ -39,7 +39,9 @@ def test_tradier_first_then_finnhub(monkeypatch):
     monkeypatch.setattr(quotes, "_secret", lambda n: keys.get(n))
     ms = int(NOW.timestamp() * 1000)
     trad = {"quotes": {"quote": {"open": 15.2, "high": 17.6, "low": 15.0, "last": 17.5, "volume": 1600000, "trade_date": ms}}}
-    get = lambda url, **k: _R(trad if "tradier" in url else {"c": 17.3, "t": int(NOW.timestamp())})
+    asked = []
+    get = lambda url, **k: asked.append(k["params"]) or _R(trad if "tradier" in url else {"c": 17.3, "t": int(NOW.timestamp())})
+    assert quotes.tradier_quote("BRK-B", NOW.date(), get)["volume"] == 1600000 and asked == [{"symbols": "BRK.B"}]    # Tradier's spelling
     df = quotes.today_candle("LYNX", _daily(), NOW, get)
     assert list(df.iloc[-1]) == [15.2, 17.6, 15.0, 17.5, 1600000] and len(df) == 3
     trad["quotes"]["quote"]["trade_date"] = ms - 3 * 86400000    # an old quote: not a candle; Finnhub's close then

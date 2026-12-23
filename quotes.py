@@ -46,7 +46,7 @@ def tradier_quote(ticker: str, session, get=None) -> dict | None:
     import requests
     get = get or requests.get
     try:
-        r = get("https://api.tradier.com/v1/markets/quotes", params={"symbols": ticker},
+        r = get("https://api.tradier.com/v1/markets/quotes", params={"symbols": ticker.upper().replace("-", ".")},
                 headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=TIMEOUT)
         q = (r.json().get("quotes") or {}).get("quote")
     except Exception:

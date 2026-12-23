@@ -61,10 +61,17 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def load(ticker: str) -> dict:
+def history(ticker: str) -> dict:
+    """Yahoo's dividend-adjusted bars per timeframe, kept 15 minutes."""
     warnings.filterwarnings("ignore")
-    raw = {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
-           for tf, cfg in lv.TIMEFRAMES.items()}
+    return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
+            for tf, cfg in lv.TIMEFRAMES.items()}
+
+
+@st.cache_data(ttl=20, show_spinner=False)
+def load(ticker: str) -> dict:
+    """The history with today's candle from the real-time quote, asked again on every Show (owner, 2026-12-23)."""
+    raw = history(ticker)
     tfs = {cfg["interval"]: tf for tf, cfg in lv.TIMEFRAMES.items()}
     d, w = tfs.get("1d"), tfs.get("1wk")
     if d:                                          # today's candle the stdist way: Tradier, Yahoo, Finnhub (owner, 2026-12-21)
