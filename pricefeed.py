@@ -85,6 +85,8 @@ _listed: dict = {}           # {ticker: first trade}, kept in the same file unde
 _memo: dict = {}             # {(ticker, "YYYY-MM-DD"): {"src", "at", Open..Volume}}; "src": "no trades" has no prices
 _lock = threading.Lock()
 _many = threading.Lock()
+APPROX_KEPT = 900            # seconds until an hourly-bar day is asked of everybody again (stdist asks for a few days at every refresh)
+_approx: dict = {}           # {(ticker, day): when it was made (time.monotonic)}
 _newest: dict = {}           # {(ticker, day, today): Tradier's volume} of the history file's newest days
 
 
@@ -751,12 +753,13 @@ def _find(bars, need, through, token, finviz, path, hourly, log, get, download, 
         return float(past.iloc[-1]) if len(past) else None
 
     def same_scale(got, now):
-        return not now or not got.get("ref") or abs(got["ref"] / now - 1) < 0.02
+        return not now or bool(got.get("ref")) and abs(got["ref"] / now - 1) < 0.02      # found for a range that began that day: asked again
     with _lock:
         for t, ds in need.items():
             for d in ds:
                 got = _memo.get((t, d.isoformat()))
-                if got and _fresh(got) and got["src"] != APPROX and same_scale(got, before(t, d)):
+                if got and _fresh(got) and same_scale(got, before(t, d)) and \
+                        (got["src"] != APPROX or hourly and time.monotonic() - _approx.get((t, d), -APPROX_KEPT) < APPROX_KEPT):
                     rows[t, d] = got
     new = {}
 
@@ -848,6 +851,7 @@ def _find(bars, need, through, token, finviz, path, hourly, log, get, download, 
     if new:
         with _lock:
             _memo.update({(t, d.isoformat()): {**row, "at": today, "ref": before(t, d)} for (t, d), row in new.items()})
+            _approx.update({k: time.monotonic() for k, row in new.items() if row["src"] == APPROX})
         _save(path)
     rows.update(new)
     return rows, factor, answered

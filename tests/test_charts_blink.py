@@ -93,12 +93,18 @@ def test_short_zone_labels_with_full_label_on_hover():
     assert a.hoverlabel.font.size > a.font.size and fig.layout.hoverlabel.bgcolor == charts.HOVER_BG
 
 
-def test_daily_opens_zoomed_weekly_does_not():
-    x = pd.date_range("2026-01-01", periods=100, freq="B")
-    full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
-    z = charts.zoom_range(x, full, weekly=False)
-    assert z[0] == x[50] - pd.Timedelta(days=1) and z[1] == full[1]       # newest 50% shown, right side kept
-    assert charts.zoom_range(x, full, weekly=True) == full
+def test_double_click_steps():
+    """Daily 6, 12, 18 months, weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the last one, all candles."""
+    for weekly, months, x in ((False, (6, 12), pd.date_range("2025-06-24", "2026-12-23", freq="B")),
+                              (True, (12, 24), pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"))):
+        full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
+        steps = charts.zoom_steps(x, full, weekly)
+        assert len(steps) == 3 and steps[-1] == full and all(s[1] == full[1] for s in steps)
+        for s, m in zip(steps, months):
+            assert 0 <= (s[0] - (x[-1] - pd.DateOffset(months=m))).days <= 7
+    x = pd.date_range("2026-04-01", "2026-12-23", freq="B")        # listed 9 months ago: 6 months, then all
+    assert len(charts.zoom_steps(x, [x[0], x[-1]], False)) == 2
+    assert charts.zoom_steps(x[-20:], [x[-20], x[-1]], False) == [[x[-20], x[-1]]]
 
 
 def test_supertrend_flips_with_the_trend():

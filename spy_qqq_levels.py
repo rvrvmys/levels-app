@@ -3,13 +3,13 @@
 SPY / QQQ support & resistance zone analyzer.
 
   * Daily chart  -> last 18 months of daily candles
-  * Weekly chart -> last 2.5 years of weekly candles
+  * Weekly chart -> last 3 years of weekly candles
   * Zones are found from swing highs/lows (pivots), clustered by price,
     and drawn as light bands:
         green = support    (zone below the current price)
         red   = resistance (zone above the current price)
-  * SMA(21) blue, SMA(50) black, SMA(200) orange (weekly: of
-    weekly closes)
+  * SMA(21) blue, SMA(35) orange, SMA(50) black, SMA(200) light blue (daily only; weekly
+    uses weekly closes and skips the 200)
   * One PNG per ticker (daily on top, weekly below). No text output.
 
 Usage:
@@ -40,19 +40,19 @@ TIMEFRAMES = {
         "interval": "1d",
         "pivot_window": 5,    # bars on each side that must be lower/higher
         "max_zones": 6,
-        "smas": [21, 50, 200],
+        "smas": [21, 35, 50, 200],     # 35: owner, 2026-12-23
     },
     "Weekly": {
-        "display_months": 30,
-        "fetch_period": "6.5y",   # 200 weeks before the first bar shown, so SMA(200) is valid across the chart (owner, 2026-12-23)
+        "display_months": 36,   # all that is downloaded (owner, 2026-12-23: 3 years, no weekly 200)
+        "fetch_period": "3y",
         "interval": "1wk",
         "pivot_window": 3,
         "max_zones": 6,
-        "smas": [21, 50, 200],
+        "smas": [21, 35, 50],
     },
 }
 
-SMA_COLORS = {21: "#1F5BD8", 50: "#000000", 200: "#FF8C00"}   # blue, black, orange
+SMA_COLORS = {21: "#1F5BD8", 35: "#FB8C00", 50: "#000000", 200: "#64B5F6"}   # blue, orange, black, light blue (the page: charts.py)
 MAX_TICKERS = 4
 
 SUPPORT_COLOR = "#2E9E4F"     # medium green (support)
@@ -268,7 +268,7 @@ def prepare(df: pd.DataFrame, cfg) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(
-        description="Daily (18 months) and weekly (2.5 years) support/resistance zone charts with SMAs")
+        description="Daily (18 months) and weekly (3 years) support/resistance zone charts with SMAs")
     parser.add_argument("tickers", nargs="*", default=["SPY", "QQQ"],
                         help=f"1 to {MAX_TICKERS} ticker symbols (default: SPY QQQ)")
     parser.add_argument("--outdir", default="charts", help="folder for the PNG charts")
@@ -309,7 +309,7 @@ def main():
                    Rectangle((0, 0), 1, 1, color=RESIST_COLOR, alpha=0.6)]
         fig.legend(handles, ["Support zone", "Resistance zone"],
                    loc="upper right", fontsize=9)
-        fig.suptitle(f"{ticker} – Daily (18M) & Weekly (2.5Y) Key Zones", fontsize=14)
+        fig.suptitle(f"{ticker} – Daily (18M) & Weekly (3Y) Key Zones", fontsize=14)
         fig.tight_layout(rect=(0, 0, 1, 0.96))
         fig.savefig(os.path.join(args.outdir, f"{ticker}_zones.png"), dpi=130)
 
@@ -334,7 +334,7 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
 
 # Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
 # saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
-FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2.5y" -> 982 days back, "6.5y" -> 2442
+FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2.5y" -> 982 days back, "3y" -> 1165
 
 
 def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool = False) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)

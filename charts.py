@@ -1,7 +1,7 @@
 """Interactive candlestick charts (Plotly) for the levels app, returned as self-contained HTML for st.components.
 
 * candles drawn from the bars, y axis fitted to the candles (not the zones), re-fitted to the visible candles when you
-  zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click to reset
+  zoom the x axis; scroll to zoom, drag an axis to stretch it, double-click for the next period (ZOOM_STEPS)
 * a horizontal and a vertical line follow the mouse with the price (and % from the last close) and the date under it
 * zones as bands from where they start to the right edge; small unfilled supply / demand zones where wicks overlap (black / red); dotted textbook zones (blue / orange); SMAs
 """
@@ -11,7 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import zone_tools as wb
 
-SMA_COLORS = {"EMA(9)": "#81C784", 21: "#7B1FA2", 50: "#000000", 200: "#64B5F6"}   # EMA 9 light green; 21 purple, 50 black, 200 light blue (owner, 2026-12-21)
+SMA_COLORS = {"EMA(9)": "#81C784", 21: "#9C4DCC", 35: "#FB8C00", 50: "#000000", 200: "#64B5F6"}   # EMA 9 light green; 21 light purple, 50 black, 200 light blue (owner, 2026-12-21), 35 orange (2026-12-23)
 GREEN, RED = "#2E9E4F", "#E04646"
 UP, DOWN = "#26A69A", "#EF5350"
 
@@ -97,7 +97,7 @@ def volume_bars(df: pd.DataFrame) -> tuple[list, list, list, list]:
 
 
 ST_PERIOD, ST_MULT = 10, 4.0                  # Supertrend(10, 4) (owner, 2026-12-21), the stdist rule (AutoTasks stdist/core.py)
-ST_BULL, ST_BEAR = "#1B5E20", "#B71C1C"      # dark green bull line, dark red bear line (owner, 2026-12-23; were cyan / orange)
+ST_BULL, ST_BEAR = "#43A047", "#B71C1C"      # mid green bull line, dark red bear line (owner, 2026-12-23; were cyan / orange)
 
 
 def supertrend(df: pd.DataFrame, period: int = ST_PERIOD, multiplier: float = ST_MULT) -> pd.DataFrame:
@@ -204,7 +204,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for length, s in smas.items():
         fig.add_trace(go.Scatter(x=x, y=s.reindex(x), mode="lines", name=length if isinstance(length, str) else f"SMA({length})",   # "EMA(9)" comes by name
                                  line=dict(color=SMA_COLORS.get(length, "#555"), width=1.6), hoverinfo="skip"))
-    if "ST" in df.columns and df["ST"].notna().any():   # Supertrend(10, 4): dark green while bull, dark red while bear
+    if "ST" in df.columns and df["ST"].notna().any():   # Supertrend(10, 4): mid green while bull, dark red while bear
         for side, col, name in ((1, ST_BULL, "Supertrend bull"), (-1, ST_BEAR, "Supertrend bear")):
             y = df["ST"].where(df["STtrend"] == side)
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
@@ -247,45 +247,42 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]
-    x_zoom, y_full = zoom_range(x, x_full, weekly), [lo - span * 0.04, hi + span * 0.04]
-    y_zoom = y_full
-    if x_zoom != x_full:                      # the daily chart opens zoomed in: its price axis fits the candles shown
-        shown = df[df.index >= x_zoom[0]]
-        zl, zh = float(shown["Low"].min()), float(shown["High"].max())
-        pad = (zh - zl or zh * 0.02) * 0.05
-        y_zoom = [zl - pad, zh + pad]
+    y_full = [lo - span * 0.04, hi + span * 0.04]
     fig.update_layout(
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=RIGHT_MARGIN, t=80, b=40),
-        xaxis=dict(rangeslider=dict(visible=False), range=x_zoom,
+        xaxis=dict(rangeslider=dict(visible=False), range=x_full,
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
         yaxis2=dict(domain=[0, max(v_top, 0.001)], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
                     nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False, visible=has_vol),
-        yaxis=dict(domain=[p_bottom, 1], range=y_zoom, side="left", nticks=26, tickformat=",.2f",
+        yaxis=dict(domain=[p_bottom, 1], range=y_full, side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    fig._levels_ranges = dict(x_full=x_full, y_full=y_full, x_zoom=x_zoom)   # for chart_html's double tap
+    fig._levels_ranges = dict(y_full=y_full, steps=zoom_steps(x, x_full, weekly))   # for chart_html's double tap
     return fig
 
 
-DAILY_ZOOM = 0.50                             # the daily chart opens zoomed in on x by 50% (was 25%, 40%): the oldest candles are off the left (owner, 2026-12-20)
+ZOOM_STEPS = {"daily": (6, 12), "weekly": (12, 24)}      # months a double click shows, then the whole chart (18 months / 3 years), then from the start (owner, 2026-12-23)
 
 
-def zoom_range(x, x_full: list, weekly: bool) -> list:
-    """The x range the chart opens with: daily = the newest 50% of the candles (right side all shown), weekly = all."""
-    if weekly or len(x) < 8:
-        return x_full
-    first = x[int(len(x) * DAILY_ZOOM)]
-    return [first - pd.Timedelta(days=1), x_full[1]]
+def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
+    """The x ranges a double click goes through, the whole chart (the opening view) last. A step that a young ticker's history
+    does not fill is left out."""
+    out = []
+    for months in ZOOM_STEPS["weekly" if weekly else "daily"]:
+        start = x[-1] - pd.DateOffset(months=months)
+        if x[0] <= start:
+            out.append([x[x > start][0] - pd.Timedelta(days=1), x_full[1]])
+    return out + [x_full]
 
 
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XF = %(xfull)s, XZ = %(xzoom)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1];
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -321,8 +318,8 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
-  // double tap / double click (owner, 2026-12-21): anything else -> the view the chart opened with (its height, the
-  // daily 50%% zoom, prices fitted); at that view -> all candles (x expanded); again -> the opening view, and so on
+  // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12, 18 months; weekly 1, 2, 3 years; the last
+  // is the whole chart, which it opens with), prices fitted; from any other view (dragged, zoomed, shorter) back to the whole chart
   function fitY(a, b){
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
@@ -331,9 +328,9 @@ _JS = r"""
   }
   gd.on("plotly_doubleclick", function(){
     var fl = gd._fullLayout, cur = fl.xaxis.range, near = function(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; };
-    var atStart = near(cur[0], XZ[0]) && near(cur[1], XZ[1]) && Math.abs(fl.yaxis._length - LP0) < 2;
-    var upd = atStart && XZ[0] !== XF[0] ? {"xaxis.range": XF.slice(), "yaxis.range": Y0.slice()}
-                                         : Object.assign(paneHeight(LP0), {"xaxis.range": XZ.slice(), "yaxis.range": fitY(ts(XZ[0]), ts(XZ[1]))});
+    var at = Math.abs(fl.yaxis._length - LP0) < 2 ? XS.findIndex(function(r){ return near(cur[0], r[0]) && near(cur[1], r[1]); }) : -1;
+    var k = at < 0 ? XS.length - 1 : (at + 1) %% XS.length, r = XS[k];
+    var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": k === XS.length - 1 ? Y0.slice() : fitY(ts(r[0]), ts(r[1]))});
     busy = true; Plotly.relayout(gd, upd).then(done, done);
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
@@ -400,7 +397,7 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
-                    xfull=json.dumps([day(t) for t in rg["x_full"]]), xzoom=json.dumps([day(t) for t in rg["x_zoom"]]))
+                    steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 
