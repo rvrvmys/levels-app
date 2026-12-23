@@ -66,6 +66,8 @@ def test_blank_close_still_filled_after_midnight_new_york(monkeypatch):
     assert at(2026, 12, 22, 0, 54) == "2026-12-21" and at(2026, 12, 22, 9, 29) == "2026-12-21"
     assert at(2026, 12, 22, 9, 31) == "2026-12-18"                      # the last price is Tuesday's now
     assert quotes._still_last(datetime(2026, 12, 18).date(), datetime(2026, 12, 20, 12, tzinfo=quotes.NY))      # Sunday
+    christmas = datetime(2026, 12, 25, 12, tzinfo=quotes.NY)
+    assert quotes._still_last(datetime(2026, 12, 24).date(), christmas) and not quotes._still_last(datetime(2026, 12, 23).date(), christmas)
 
 
 def test_a_new_week_yahoo_has_no_bar_for_yet_is_added():

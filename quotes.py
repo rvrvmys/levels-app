@@ -70,10 +70,8 @@ def yahoo_price(ticker: str) -> float | None:
 
 def _still_last(day, now: datetime) -> bool:
     """No session has opened since `day`'s, so the last price is still that day's close: the day itself, the night after
-    it and the weekend, until 9:30 AM New York of the next weekday."""
-    nxt = day + timedelta(days=1)
-    while nxt.weekday() >= 5:
-        nxt += timedelta(days=1)
+    it, the weekend and holidays, until 9:30 AM New York of the next session."""
+    nxt = pricefeed.sessions(day + timedelta(days=1), day + timedelta(days=10))[0][0]
     return now < datetime(nxt.year, nxt.month, nxt.day, 9, 30, tzinfo=NY)
 
 

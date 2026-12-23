@@ -571,7 +571,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
         rep.errors = dict(rep.lacking)
         return {}, rep
     with _many if len(need) > 20 else nullcontext():              # a second thread then finds them filled, instead of asking again
-        rows, factor = _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close)
+        rows, factor, answered = _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close)
     out: dict[str, dict] = {}
     for t, ds in need.items():
         exact = calendar[FOREIGN.get(t, "XNYS")][1]
@@ -587,7 +587,8 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
                 x = own_row(bars[t], d)
                 if exact and x.get("High") != x.get("Low"):
                     rep.errors.setdefault(t, []).append(d)
-    _closed_market(rep)
+    if answered:                                                  # with no backup reached, nobody knows whether the market was open
+        _closed_market(rep)
     for t, ds in list(rep.errors.items()):                        # delisted or halted: one line, not one a day
         after = [d for d in days_of[t] if d > _last_bar(bars[t], through)]
         if len(after) >= 3 and set(after) <= set(ds):
@@ -598,9 +599,11 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
     return out, rep
 
 
-def _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close) -> tuple[dict, dict]:
-    """repair()'s asking: ({(ticker, day): {"src", Open..Volume} or {"src": "no trades"}}, {(ticker, day): _factor() where known})."""
+def _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close) -> tuple[dict, dict, bool]:
+    """repair()'s asking: ({(ticker, day): {"src", Open..Volume} or {"src": "no trades"}}, {(ticker, day): _factor() where known},
+    whether Tradier or Finviz answered at all)."""
     _load(path)
+    answered = False
     rows: dict[tuple, dict] = {}
 
     def before(t, d):                                             # Yahoo's close of the day before: a split since the bar was kept changes it
@@ -646,6 +649,7 @@ def _find(bars, need, through, token, finviz, path, hourly, log, get, download, 
         if log and len(ask) > 20:
             log(f"Yahoo lacks a day for {len(ask)} tickers: asking Tradier, about {max(1, round(len(ask) / 90))} min")
         got = tradier_bars(ask, token, get, log)
+        answered = bool(got)
         for t, ds in ask.items():
             if t not in got:
                 continue
@@ -671,6 +675,7 @@ def _find(bars, need, through, token, finviz, path, hourly, log, get, download, 
         ask.setdefault(t, []).append(d)
     if ask and finviz:
         got = finviz_bars({t: sorted(ds) for t, ds in ask.items()}, finviz, get, log)
+        answered = answered or bool(got)
         for t, ds in ask.items():
             for d in ds:
                 row = got.get(t, {}).get(d)
@@ -706,7 +711,7 @@ def _find(bars, need, through, token, finviz, path, hourly, log, get, download, 
             _memo.update({(t, d.isoformat()): {**row, "at": today, "ref": before(t, d)} for (t, d), row in new.items()})
         _save(path)
     rows.update(new)
-    return rows, factor
+    return rows, factor, answered
 
 
 def own_row(df: pd.DataFrame, d: date) -> dict:
@@ -723,7 +728,7 @@ def _last_bar(df: pd.DataFrame, through: date) -> date:
 
 
 def _closed_market(rep: Report) -> None:
-    """A day no source has for any of 20 or more tickers is a day the exchange stayed shut (the calendar can be older than that)."""
+    """A day no source (Tradier or Finviz did answer) has for any of 20 or more tickers is a day the exchange stayed shut (the calendar can be older than that)."""
     n = Counter(d for ds in rep.errors.values() for d in ds)
     have = {d for _, d in rep.filled}
     shut = {d for d, k in n.items() if k >= 20 and k >= 0.95 * rep.tickers and d not in have}
