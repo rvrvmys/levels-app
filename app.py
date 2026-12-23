@@ -64,8 +64,9 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
 def history(ticker: str) -> dict:
     """Yahoo's dividend-adjusted bars per timeframe, kept 15 minutes."""
     warnings.filterwarnings("ignore")
-    return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
-            for tf, cfg in lv.TIMEFRAMES.items()}
+    raw = {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
+           for tf, cfg in lv.TIMEFRAMES.items()}
+    return {tf: quotes.fill_skipped_days(ticker, df) if lv.TIMEFRAMES[tf]["interval"] == "1d" else df for tf, df in raw.items()}
 
 
 @st.cache_data(ttl=20, show_spinner=False)

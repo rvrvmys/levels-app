@@ -121,14 +121,77 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None, 
     return df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
 
 
+def tradier_days(ticker: str, start, end, get=None) -> pd.DataFrame:
+    """Tradier's daily bars from start to end (dates); empty without a token or on any failure."""
+    token = _secret("TRADIER_TOKEN")
+    if not token:
+        return pd.DataFrame()
+    import requests
+    try:
+        r = (get or requests.get)("https://api.tradier.com/v1/markets/history",
+                                  params={"symbol": ticker.upper().replace("-", "/"), "interval": "daily", "start": start.isoformat(), "end": end.isoformat()},
+                                  headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=TIMEOUT)
+        days = (r.json().get("history") or {}).get("day") or []
+        days = days if isinstance(days, list) else [days]
+        return pd.DataFrame([[float(d[k]) for k in ("open", "high", "low", "close", "volume")] for d in days],
+                            columns=["Open", "High", "Low", "Close", "Volume"], index=pd.to_datetime([d["date"] for d in days]))
+    except Exception:
+        return pd.DataFrame()
+
+
+def hourly_days(ticker: str, start, end) -> pd.DataFrame:
+    """The same days made from Yahoo's hourly bars (their volume misses the closing auction)."""
+    try:
+        import yfinance as yf
+        h = yf.Ticker(ticker).history(start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(), interval="1h", auto_adjust=False)
+        h = h.dropna(subset=["Open", "High", "Low", "Close"])
+        out = h.groupby(h.index.tz_localize(None).normalize()).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+        return out.astype(float)
+    except Exception:
+        return pd.DataFrame()
+
+
+def fill_skipped_days(ticker: str, daily: pd.DataFrame, now: datetime | None = None, get=None) -> pd.DataFrame:
+    """daily with the days of the last week and a half that Yahoo skipped (owner, 2026-12-23: no candle for 12/22 the next
+    morning, so the change was measured from 12/21): Tradier's daily bar, else Yahoo's hourly bars. A holiday has neither."""
+    now = now or datetime.now(NY)
+    if daily.empty:
+        return daily
+    have = set(daily.index[daily["Close"].notna()].date)
+    days = [now.date() - timedelta(days=k) for k in range(1, 11)]
+    gaps = sorted(d for d in days if d.weekday() < 5 and d not in have and d > daily.index[0].date())
+    if not gaps:
+        return daily
+    got = tradier_days(ticker, gaps[0], gaps[-1], get)
+    left = [d for d in gaps if got.empty or d not in set(got.index.date)]
+    last = daily.index[-1].date()
+    if last in left and _still_last(last, now):         # only its close is blank: today_candle fills in the official one
+        left.remove(last)
+    if left:
+        more = hourly_days(ticker, left[0], left[-1])
+        got = pd.concat([x for x in (got, more[[d in left for d in more.index.date]] if len(more) else more) if len(x)] or [got])
+    got = got[[d in gaps for d in got.index.date]] if len(got) else got
+    if got.empty:
+        return daily
+    return pd.concat([daily[~daily.index.isin(got.index)], got]).sort_index()
+
+
 def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
     """weekly with its newest bar rebuilt from the daily bars of that week (Monday-based, as Yahoo's weeks), so it
     carries today's candle too, also on a new week's first day, before Yahoo has a bar for that week."""
     if weekly.empty or daily.empty:
         return weekly
-    last = daily.index[-1].normalize()
-    monday = last - pd.Timedelta(days=last.weekday())
-    d, wk = daily[daily.index >= monday], weekly[(weekly.index < monday) | (weekly.index >= monday + pd.Timedelta(days=7))].copy()
-    wk.loc[monday, ["Open", "High", "Low", "Close", "Volume"]] = [
-        float(d["Open"].iloc[0]), float(d["High"].max()), float(d["Low"].min()), float(d["Close"].iloc[-1]), float(d["Volume"].sum())]
-    return wk.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
+    out, last = weekly.copy(), daily.index[-1].normalize()
+    for back in (1, 0):                                 # the week before too: on a Monday the skipped day may be its Friday
+        monday = last - pd.Timedelta(days=last.weekday() + 7 * back)
+        in_week = lambda i: (i >= monday) & (i < monday + pd.Timedelta(days=7))    # noqa: E731, B023
+        d = daily[in_week(daily.index)]
+        if d.empty or daily.index[0] > monday + pd.Timedelta(days=6 if not back else 0):
+            continue                                    # the daily bars do not reach its start
+        yahoo = out[in_week(out.index)]
+        if back and len(yahoo) and d["Volume"].sum() <= yahoo["Volume"].sum() * 1.02:
+            continue                                    # Yahoo's own bar has all its days
+        out = out[~in_week(out.index)]
+        out.loc[monday, ["Open", "High", "Low", "Close", "Volume"]] = [
+            float(d["Open"].iloc[0]), float(d["High"].max()), float(d["Low"].min()), float(d["Close"].iloc[-1]), float(d["Volume"].sum())]
+    return out.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()

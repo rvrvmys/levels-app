@@ -75,3 +75,42 @@ def test_a_new_week_yahoo_has_no_bar_for_yet_is_added():
     wk = pd.DataFrame({"Open": [14.0], "High": [15.41], "Low": [13.9], "Close": [15.12], "Volume": [3e6]}, index=pd.to_datetime(["2026-12-14"]))
     out = quotes.week_from_days(wk, days)
     assert list(out.index.strftime("%m-%d")) == ["12-14", "12-21"] and out["Close"].iloc[-1] == 17.4
+
+
+def test_a_day_yahoo_skipped_comes_from_tradier_else_hourly_bars(monkeypatch):
+    """Owner, 2026-12-23: every ticker lacked 12/22 the next morning, so the change was measured from 12/21."""
+    now = datetime(2026, 12, 23, 10, 0, tzinfo=quotes.NY)
+    days = pd.concat([_daily(blank=False), pd.DataFrame({"Open": 16.5, "High": 16.8, "Low": 15.9, "Close": 16.7, "Volume": 2e4}, index=pd.to_datetime(["2026-12-23"]))])
+    days = pd.concat([pd.DataFrame({"Open": 14.0, "High": 14.0, "Low": 14.0, "Close": 14.0, "Volume": 1.0}, index=pd.bdate_range("2026-12-08", "2026-12-16")), days])
+    monkeypatch.setattr(quotes, "_secret", lambda n: "T" if n == "TRADIER_TOKEN" else None)
+    asked = []
+    bar = {"date": "2026-12-22", "open": 17.4, "high": 18.1, "low": 16.4, "close": 16.58, "volume": 500000}
+
+    def get(url, params, headers, timeout):
+        asked.append(params)
+        return _R({"history": {"day": bar}})
+    got = quotes.fill_skipped_days("BRK-B", days, now, get)
+    assert got.loc["2026-12-22"].tolist() == [17.4, 18.1, 16.4, 16.58, 500000] and got.index.is_monotonic_increasing
+    assert asked == [{"symbol": "BRK/B", "interval": "daily", "start": "2026-12-22", "end": "2026-12-22"}]
+    assert quotes.fill_skipped_days("X", got, now, get) is got and len(asked) == 1                    # nothing missing: nobody asked
+    monkeypatch.setattr(quotes, "_secret", lambda n: None)
+    monkeypatch.setattr(quotes, "hourly_days", lambda t, a, b: pd.DataFrame({k: [16.5] for k in days.columns}, index=pd.to_datetime(["2026-12-22"])))
+    assert quotes.fill_skipped_days("X", days, now)["Close"].loc["2026-12-22"] == 16.5
+    monkeypatch.setattr(quotes, "hourly_days", lambda t, a, b: pd.DataFrame())                          # a holiday, or both down
+    assert quotes.fill_skipped_days("X", days, now) is days
+
+
+def test_a_blank_close_waits_for_the_official_one_until_the_next_open(monkeypatch):
+    monkeypatch.setattr(quotes, "_secret", lambda n: None)
+    monkeypatch.setattr(quotes, "hourly_days", lambda t, a, b: pd.DataFrame({k: [16.5] for k in _daily().columns}, index=pd.to_datetime(["2026-12-21"])))
+    days = pd.concat([pd.DataFrame({"Open": 14.0, "High": 14.0, "Low": 14.0, "Close": 14.0, "Volume": 1.0}, index=pd.bdate_range("2026-12-08", "2026-12-16")), _daily()])
+    assert pd.isna(quotes.fill_skipped_days("X", days, datetime(2026, 12, 22, 8, 0, tzinfo=quotes.NY))["Close"].iloc[-1])
+    assert quotes.fill_skipped_days("X", days, datetime(2026, 12, 22, 9, 40, tzinfo=quotes.NY))["Close"].iloc[-1] == 16.5
+
+
+def test_a_skipped_friday_also_mends_that_weeks_bar():
+    days = pd.DataFrame({"Open": 1.0, "High": 2.0, "Low": 1.0, "Close": 1.5, "Volume": 10.0}, index=pd.bdate_range("2026-12-07", "2026-12-21"))
+    wk = pd.DataFrame({"Open": 1.0, "High": 9.0, "Low": 1.0, "Close": 1.4, "Volume": [50.0, 40.0]}, index=pd.to_datetime(["2026-12-07", "2026-12-14"]))
+    out = quotes.week_from_days(wk, days)
+    assert out["Close"].tolist() == [1.4, 1.5, 1.5] and out["Volume"].tolist() == [50, 50, 10]
+    assert quotes.week_from_days(wk.assign(Volume=50.0), days)["Close"].tolist() == [1.4, 1.4, 1.5]       # Yahoo's bar is whole: kept
