@@ -82,6 +82,9 @@ def after_hours(ticker: str, now: datetime | None = None) -> dict | None:
     except Exception:                                   # only the line is missing then
         return None
     got = [(t, p) for t, p in got if t > close and _ok(p)]      # (the minute of the close itself is the closing auction)
+    if got:                                             # a lone print far off the ones around it (a bad one) would squash the chart
+        usual = sorted(p for _, p in got[-9:])[len(got[-9:]) // 2]
+        got = [(t, p) for t, p in got if abs(p / usual - 1) <= 0.2]
     return {"price": float(got[-1][1]), "at": got[-1][0]} if got else None
 
 

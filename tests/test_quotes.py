@@ -152,6 +152,8 @@ def test_after_hours_is_the_last_trade_after_the_close(monkeypatch):
     assert asked[0]["start"] == "2026-12-21 16:00" and asked[0]["end"] == "2026-12-21 20:00"
     assert quotes.after_hours("LYNX", at(22, 1))["price"] == 18.1                    # the night after: still that evening's
     assert asked[-1]["start"] == "2026-12-21 16:00"
+    bars.append({"time": "2026-12-21T17:03:00", "close": 0.18})                      # a bad print is skipped
+    assert quotes.after_hours("LYNX", at(21, 18))["price"] == 18.1
     asked.clear()
     assert quotes.after_hours("LYNX", at(21, 15)) is None                            # the session is open
     assert quotes.after_hours("LYNX", at(22, 5)) is None and quotes.after_hours("^GSPC", at(21, 18)) is None and not asked   # premarket; an index
