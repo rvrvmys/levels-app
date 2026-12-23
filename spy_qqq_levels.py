@@ -349,10 +349,16 @@ def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool =
                                    interval=interval, auto_adjust=False)
     if df.empty:
         raise RuntimeError(f"No data returned for {ticker} ({interval}).")
+    found = {}
+    if interval == "1d":                                # every session checked, a missing one filled in (owner, 2026-12-23)
+        import quotes
+        df = quotes.whole(ticker, df, start)
+        found = dict(df.attrs)
     df = adjust(df)[["Open", "High", "Low", "Close", "Volume"]]
     keep = df[["Open", "High", "Low"]].notna().all(axis=1) & (df["Close"].notna() | (keep_blank_close & (df.index == df.index[-1])))
     df = df[keep].fillna({"Volume": 0.0})
     df.index = pd.to_datetime(df.index).tz_localize(None)
+    df.attrs = found                                    # "notes" / "problems" of that check, for the page
     return df
 
 

@@ -1,0 +1,750 @@
+"""The shared price code of every app: today's quote, and the check that no finished day is missing (owner, 2026-12-23: common code,
+so a fix reaches stdist, portMonitor, market health, updateHistData and the levels app together; the 10/21 fix had reached only stdist).
+
+THE SAME FILE, byte for byte, is in AutoTasks (common/), levels-app, IndexStrats (AlgoOnETF/) and portMonitor. Change it in AutoTasks,
+then run "python -m common.sync_pricefeed" there; each repo's tests fail when a copy differs from the one beside it.
+
+QUOTES  tradier_quotes() / finviz_quotes() / finnhub_quote() / yahoo_quote(): one reading of each source's answer. Tradier's official
+"close" counts once the session is over; from midnight New York its quote has no high / low and its volume is the next day's; BRK-B is
+BRK/B there. NOT_AT_TRADIER: indexes and futures go straight to Yahoo.
+
+MISSING DAYS  repair(). Yahoo can lose a finished day: on 12/23/2026 the 12/22 row of every ticker was blank, yfinance drops blank rows
+without a word, and apps measured the day's change from 12/21. So every ticker is checked for every NYSE session from its first bar
+to yesterday: the row is there, its open, high, low and close are filled in, and (except indexes) its volume. Only what is missing is
+asked of the others, in this order:
+
+  1. Tradier's daily bar      one request a ticker, whatever the number of days; 120 a minute, shared with portMonitor and the bot
+  2. Finviz Elite's history   one request a ticker
+  3. Yahoo's hourly bars      right prices; the volume misses the closing auction (15-20% low), so "approximate" (never for the
+                              history files: hourly=False). The only backup for indexes
+
+A bar from 1 or 2 is used only when it makes sense (valid()), and is put on Yahoo's dividend-adjusted footing. A day without a
+trade (volume 0) is right when Tradier has none either. What nobody has is an error: shown by the app, never silent. Futures and
+foreign indexes (another calendar) are not checked for days.
+
+It needs pandas and yfinance; exchange_calendars for the sessions (without it weekdays, and then a day nobody has counts as a
+holiday). Exceptions are reported by type only: their text can hold a key.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import re
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+NY = ZoneInfo("America/New_York")
+FIELDS = ("Open", "High", "Low", "Close", "Volume")
+PRICES = FIELDS[:4]
+US_INDEXES = {"^VIX", "^VIX3M", "^VVIX", "^VXN", "^SPX", "^GSPC", "^NDX", "^IXIC", "^DJI", "^RUT", "^SOX", "^NYA", "^OEX", "^MID", "^XAU", "^TNX"}
+# never asked of Tradier or Finviz, Yahoo has them (owner, 2026-12-23); also every other symbol that starts with ^ or holds an =
+NOT_AT_TRADIER = US_INDEXES | {"^NSEI", "^BSESN", "^FTSE", "^GDAXI", "^FCHI", "^STOXX50E", "^N225", "^HSI", "DX-Y.NYB", "GC=F", "SI=F", "HG=F",
+                               "CL=F", "NG=F", "ES=F", "NQ=F", "YM=F", "RTY=F", "ZN=F"}
+TRADIER_HOST = "https://api.tradier.com"
+TRADIER = TRADIER_HOST + "/v1/markets/history"
+FINVIZ = "https://elite.finviz.com/quote_export.ashx"
+FINVIZ_NOW = "https://elite.finviz.com/export.ashx"
+FINVIZ_COLUMNS = "1,65,67,86,87,88"                      # ticker, price, volume, open, high, low
+FINNHUB = "https://finnhub.io/api/v1/quote"
+BATCH = 100                  # symbols in one Tradier quotes request
+CLOSE_MAX_DIFF = 0.01        # its official close may be this far from its last trade
+KEEP_FREE = 30               # Tradier requests a minute left for portMonitor and the bot
+GIVE_UP = 5                  # failures in a row after which a source is not asked again in this run
+FINVIZ_MAX = 600             # tickers asked of Finviz a run
+SLACK = 0.005                # the open / close may lie this far outside the day's high / low (the auctions)
+SUSPECT = 0.1                # a volume under this share of (or over 1/this times) the days around it needs a second source
+EX_DIFF = 0.001              # Tradier's close may differ this much from Finviz's on the day before a dividend (it is often low by the dividend)
+KEEP_BAR_DAYS, KEEP_NONE_DAYS = 7, 90      # how long the file keeps a filled bar (a split would change it) / a day without a trade
+APPROX = "Yahoo's hourly bars"
+
+_listed: dict = {}           # {ticker: first trade}, kept in the same file under "_listed"
+_memo: dict = {}             # {(ticker, "YYYY-MM-DD"): {"src", "at", Open..Volume}}; "src": "no trades" has no prices
+_lock = threading.Lock()
+_many = threading.Lock()
+
+
+@dataclass
+class Report:
+    """What a check found. filled: {(ticker, day): source}; errors: {ticker: [day]} nobody could fill."""
+    tickers: int = 0
+    first: date | None = None
+    last: date | None = None
+    lacking: dict = field(default_factory=dict)      # {ticker: [day]} Yahoo had not
+    filled: dict = field(default_factory=dict)
+    errors: dict = field(default_factory=dict)
+    short: dict = field(default_factory=dict)        # {ticker: text}: the history starts later than it should
+
+    def notes(self) -> list[str]:
+        """One line a day and source: "12/22/2026: missing at Yahoo, filled from Tradier for 541 tickers"."""
+        by = {}
+        for (t, d), src in self.filled.items():
+            by.setdefault((d, src), []).append(t)
+        return [f"{d:%m/%d/%Y}: missing at Yahoo, filled from {src}{' (approximate volume)' if src == APPROX else ''} for {_who(ts)}"
+                for (d, src), ts in sorted(by.items())]
+
+    def problems(self) -> list[str]:
+        """One line a day nobody had, and a line a history that starts too late."""
+        by = {}
+        for t, days in self.errors.items():
+            for d in days:
+                by.setdefault(d, []).append(t)
+        return [f"{d:%m/%d/%Y}: NO PRICE from any source (Yahoo, Tradier, Finviz) for {_who(ts)}" for d, ts in sorted(by.items())] + \
+               [f"{t}: {text}" for t, text in sorted(self.short.items())]
+
+    def add(self, other: "Report") -> None:
+        """Take in a newer check: its tickers' old findings are replaced."""
+        self.tickers = max(self.tickers, other.tickers)
+        for mine, new in ((self.lacking, other.lacking), (self.errors, other.errors), (self.short, other.short)):
+            mine.update(new)
+        self.filled.update(other.filled)
+
+    def forget(self, names) -> None:
+        names = set(names)
+        for d in (self.lacking, self.errors, self.short):
+            for t in names & set(d):
+                del d[t]
+        for k in [k for k in self.filled if k[0] in names]:
+            del self.filled[k]
+
+
+def _who(ts: list[str], most: int = 8) -> str:
+    ts = sorted(set(ts))
+    return ", ".join(ts) if len(ts) <= most else f"{len(ts)} tickers ({', '.join(ts[:most])}, ...)"
+
+
+def kind(ticker: str) -> str | None:
+    """"stock" (an ETF too), "index" (NYSE days, no volume), or None: another calendar (GC=F, ^NSEI, DX-Y.NYB), not checked."""
+    if ticker in US_INDEXES:
+        return "index"
+    return "stock" if re.fullmatch(r"[A-Z0-9]{1,6}(-[A-Z]{1,2})?", ticker) else None
+
+
+def ny_today() -> date:
+    return datetime.now(NY).date()
+
+
+def sessions(first: date, last: date) -> tuple[list[date], bool]:
+    """(NYSE sessions from first to last, whether they are the exchange's own); weekdays without exchange_calendars."""
+    if last < first:
+        return [], True
+    try:
+        import exchange_calendars as xc
+        cal = xc.get_calendar("XNYS")
+        if first < cal.first_session.date():                    # its default starts 20 years back
+            cal = xc.get_calendar("XNYS", start=(first - timedelta(days=10)).isoformat())
+        return [d.date() for d in cal.sessions_in_range(first.isoformat(), last.isoformat())], True
+    except Exception:  # noqa: BLE001
+        return [d.date() for d in pd.bdate_range(first, last)], False
+
+
+def lacking(df: pd.DataFrame, days: list[date], volume: bool = True) -> dict[date, str]:
+    """{day: "missing" | "no volume"} for the days (after the first bar) without a complete row."""
+    if df is None or df.empty:
+        return {}
+    idx = pd.DatetimeIndex(df.index)
+    idx = (idx.tz_localize(None) if idx.tz is not None else idx).normalize()
+    y = df.set_axis(idx)[list(FIELDS)]
+    priced = (y[list(PRICES)] > 0).all(axis=1)
+    if not priced.any():
+        return {}
+    y = y[~y.index.duplicated(keep="last")]
+    want = pd.DatetimeIndex(days)
+    want = want[want >= idx[priced.to_numpy()][0]]
+    y = y.reindex(want)
+    ok = (y[list(PRICES)] > 0).all(axis=1)
+    out = {d.date(): "missing" for d in want[~ok.to_numpy()]}
+    if volume:
+        out.update({d.date(): "no volume" for d in want[(ok & ~(y["Volume"] > 0)).to_numpy()]})
+    return dict(sorted(out.items()))
+
+
+def valid(row: dict, near: pd.DataFrame) -> str | None:
+    """None when a bar can be right, "bad" when it cannot (a value missing, open / close outside high / low), "odd" when its price or
+    volume is far from the days around it (Tradier has QQQ 09/11/2023 with 100 shares): then a second source must agree."""
+    if not all(isinstance(row.get(k), (int, float)) and row[k] == row[k] and row[k] > 0 for k in FIELDS):
+        return "bad"
+    if not all(row["Low"] * (1 - SLACK) <= row[k] <= row["High"] * (1 + SLACK) for k in ("Open", "Close")):
+        return "bad"
+    if near is not None and len(near):
+        c, v = near["Close"].median(), near["Volume"][near["Volume"] > 0].median()
+        if c > 0 and not 0.5 <= row["Close"] / c <= 2:
+            return "odd"
+        if v > 0 and not SUSPECT <= row["Volume"] / v <= 1 / SUSPECT:
+            return "odd"
+    return None
+
+
+def _agree(a: dict, b: dict) -> bool:
+    return abs(a["Close"] / b["Close"] - 1) <= 0.005 and abs(a["Volume"] / b["Volume"] - 1) <= 0.2
+
+
+# ---- the sources: each gives {ticker: {day: {Open..Volume}}}, with a ticker left out when the request failed ({} = it has nothing)
+def _get(url: str, params: dict, headers: dict | None = None, timeout: int = 20) -> tuple[str, dict]:
+    from urllib.parse import urlencode
+    from urllib.request import Request, urlopen
+    with urlopen(Request(f"{url}?{urlencode(params)}", headers={"User-Agent": "Mozilla/5.0", **(headers or {})}), timeout=timeout) as r:
+        return r.read().decode("utf-8-sig"), {k.lower(): v for k, v in r.headers.items()}
+
+
+def _number(v) -> float:
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def tradier_symbol(ticker: str) -> str | None:
+    """Yahoo's spelling -> Tradier's (BRK-B -> BRK/B; it does not know BRK.B); None for what Tradier does not have."""
+    return None if ticker in NOT_AT_TRADIER or ticker.startswith("^") or "=" in ticker else ticker.replace("-", "/")
+
+
+def _positive(v) -> float | None:
+    v = _number(v)
+    return v if v > 0 else None
+
+
+def ny_day(stamp, ms: bool = False) -> date | None:
+    """The New York date of a quote's time (seconds, or milliseconds)."""
+    v = _positive(stamp)
+    return datetime.fromtimestamp(v / (1000 if ms else 1), NY).date() if v else None
+
+
+def read_tradier_quote(q: dict) -> dict:
+    """One Tradier quote: last, close (official, None until the session is over), price (the close when it is near the last trade, else
+    the last), open, high, low, volume (None while the quote has no high / low: before the open and from midnight on, when it counts the
+    next day's trades), prev_close, day (of the last trade), opened, and raw (the answer itself)."""
+    got = {k: _positive(q.get(k)) for k in ("last", "close", "open", "high", "low", "volume")}
+    near = bool(got["close"] and got["last"] and abs(got["close"] / got["last"] - 1) <= CLOSE_MAX_DIFF)
+    opened = got["high"] is not None and got["low"] is not None
+    return {**got, "price": got["close"] if near else got["last"], "close_ok": near, "volume": got["volume"] if opened else None,
+            "prev_close": _positive(q.get("prevclose")), "day": ny_day(q.get("trade_date"), ms=True), "opened": opened, "raw": q}
+
+
+def tradier_quotes(names, token: str | None = None, get=None, failed=None, symbols: dict | None = None) -> dict[str, dict]:
+    """{ticker: read_tradier_quote} for those Tradier knows. get(path, params) -> dict (default: with the token); failed(tickers, exception)
+    hears of a request that did not work. symbols: {Tradier's spelling: ticker} when the caller spells them itself (portMonitor)."""
+    if get is None:
+        if not token:
+            return {}
+        head = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+
+        def get(path, params):
+            return json.loads(_get(TRADIER_HOST + path, params, head, timeout=10)[0])
+    spelled = symbols if symbols is not None else {s: t for t in names if (s := tradier_symbol(t))}
+    asked, out = sorted(spelled), {}
+    for i in range(0, len(asked), BATCH):
+        some = asked[i:i + BATCH]
+        try:
+            quotes = ((get("/v1/markets/quotes", {"symbols": ",".join(some), "greeks": "false"}) or {}).get("quotes") or {}).get("quote") or []
+        except Exception as exc:  # noqa: BLE001
+            if failed:
+                failed(some, exc)
+            continue
+        for q in quotes if isinstance(quotes, list) else [quotes]:
+            t = spelled.get(str(q.get("symbol", "")).upper())
+            if t:
+                out[t] = read_tradier_quote(q)
+    return out
+
+
+def finviz_quotes(names: list[str], key: str, get=None) -> dict[str, dict]:
+    """{ticker: open, high, low, close, volume (those it has)} from Finviz Elite's export. It has no date: the caller must know whose
+    session it is. get(url, params) -> text."""
+    get = get or (lambda url, params: _get(url, params)[0])
+    out = {}
+    for _ in range(2):                                            # stocks and ETFs asked together can come back without the ETFs
+        rest = [t for t in names if t not in out and tradier_symbol(t)]
+        if not rest:
+            break
+        for row in csv.DictReader(io.StringIO(get(FINVIZ_NOW, {"v": "152", "t": ",".join(rest), "c": FINVIZ_COLUMNS, "auth": key}))):
+            row = {str(k).lower(): v for k, v in row.items()}
+            got = {k: v for k, name in (("open", "open"), ("high", "high"), ("low", "low"), ("close", "price"), ("volume", "volume"))
+                   if (v := _positive(row.get(name)))}
+            if got:
+                out[row["ticker"].upper()] = got
+    return out
+
+
+def finnhub_quote(ticker: str, key: str, get=None) -> dict | None:
+    """Finnhub's quote: price, open, high, low, prev_close, day; it has no volume. None for a symbol it does not know."""
+    q = (get or (lambda url, params: json.loads(_get(url, params, timeout=10)[0])))(FINNHUB, {"symbol": ticker.replace("-", "."), "token": key})
+    if not isinstance(q, dict) or not _positive(q.get("c")):
+        return None
+    return {"price": _positive(q["c"]), "open": _positive(q.get("o")), "high": _positive(q.get("h")), "low": _positive(q.get("l")),
+            "prev_close": _positive(q.get("pc")), "day": ny_day(q.get("t"))}
+
+
+def yahoo_quote(ticker: str, day: date, want_open: bool = True, closed=None) -> dict:
+    """{close, high, low, volume, open} of the session from Yahoo's own quote, which has them before its history does; {} unless the quote
+    is from that session's close. closed: when the session closes (4 PM New York)."""
+    import yfinance as yf
+    t = yf.Ticker(ticker)
+    bars = t.history(period="1d", interval="1m" if want_open else "1d", auto_adjust=False)
+    m = t.get_history_metadata() or {}
+    when = m.get("regularMarketTime")
+    if when is None:
+        return {}
+    when = (pd.Timestamp(when, unit="s", tz="UTC") if isinstance(when, (int, float)) else pd.Timestamp(when)).tz_convert(NY)
+    closed = closed if closed is not None else pd.Timestamp(day, tz=NY) + pd.Timedelta(hours=16)
+    if when.date() != day or when < closed or not _positive(m.get("regularMarketPrice")):
+        return {}
+    first = bars.index[0].tz_convert(NY) if want_open and len(bars) else None
+    opened = first is not None and first.date() == day and (first.hour, first.minute) == (9, 30)
+    got = {"close": m["regularMarketPrice"], "high": m.get("regularMarketDayHigh"), "low": m.get("regularMarketDayLow"),
+           "volume": m.get("regularMarketVolume"), "open": bars["Open"].iloc[0] if opened else None}
+    return {k: v for k, x in got.items() if (v := _positive(x))}
+
+
+class _Pace:
+    """Tradier's allowance as its answers report it: waits for the next minute when only KEEP_FREE requests are left."""
+    def __init__(self):
+        self.lock, self.until, self.failed = threading.Lock(), 0.0, 0
+
+    def wait(self) -> None:
+        while (left := self.until - time.time()) > 0:
+            time.sleep(min(left, 5))
+
+    def seen(self, headers: dict) -> None:
+        left, reset = _number(headers.get("x-ratelimit-available")), _number(headers.get("x-ratelimit-expiry"))
+        with self.lock:
+            self.failed = 0
+            if left == left and left <= KEEP_FREE:
+                end = reset / 1000 if reset == reset else time.time() + 60
+                self.until = max(self.until, min(end, time.time() + 61) + 1)
+
+    def full(self) -> None:
+        with self.lock:
+            self.until = max(self.until, time.time() + 61)
+
+
+def _ask_all(asks: dict, one, workers: int, say) -> dict:
+    out, done = {}, 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for t, got in pool.map(lambda kv: (kv[0], one(*kv)), asks.items()):
+            done += 1
+            if got is not None:
+                out[t] = got
+            if say and done % 50 == 0:
+                say(f"{done} of {len(asks)} tickers asked")
+    return out
+
+
+def tradier_bars(asks: dict[str, list[date]], token: str | None, get=None, say=None) -> dict[str, dict]:
+    if not token or not asks:
+        return {}
+    get, pace = get or _get, _Pace()
+
+    def one(t, days):
+        for _ in range(3):
+            pace.wait()
+            if pace.failed >= GIVE_UP:
+                return None
+            try:
+                text, head = get(TRADIER, {"symbol": tradier_symbol(t), "interval": "daily", "start": days[0].isoformat(), "end": days[-1].isoformat()},
+                                 {"Authorization": f"Bearer {token}", "Accept": "application/json"})
+                rows = (json.loads(text).get("history") or {}).get("day") or []
+                pace.seen(head)
+                return {date.fromisoformat(r["date"]): {k: _number(r.get(k.lower())) for k in FIELDS}
+                        for r in (rows if isinstance(rows, list) else [rows])}
+            except Exception as exc:  # noqa: BLE001
+                if getattr(exc, "code", None) == 429:
+                    pace.full()
+                    continue
+                with pace.lock:
+                    pace.failed += 1
+        return None
+    return _ask_all(asks, one, 6, say)
+
+
+def finviz_bars(asks: dict[str, list[date]], key: str | None, get=None, say=None) -> dict[str, dict]:
+    if not key or not asks:
+        return {}
+    get, failed = get or _get, []
+
+    def one(t, days):
+        if len(failed) >= GIVE_UP:
+            return None
+        try:
+            text, _ = get(FINVIZ, {"t": t, "p": "d", "auth": key})
+            df = pd.read_csv(io.StringIO(text))
+            df.columns = [str(c).strip().title() for c in df.columns]
+            df.index = pd.to_datetime(df["Date"]).dt.date
+            failed.clear()
+            return {d: {k: _number(df.at[d, k]) for k in FIELDS} for d in days if d in df.index}
+        except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "code", None) not in (400, 404):    # (a ticker it does not know)
+                failed.append(t)
+            return None
+    return _ask_all(dict(list(asks.items())[:FINVIZ_MAX]), one, 2, say)
+
+
+def hourly_bars(asks: dict[str, list[date]], download=None) -> dict[str, dict]:
+    """The days made from Yahoo's hourly bars (it keeps about two years of them)."""
+    oldest = ny_today() - timedelta(days=725)
+    asks = {t: ds for t, days in asks.items() if (ds := [d for d in days if d > oldest])}
+    if not asks:
+        return {}
+    if download is None:
+        import yfinance as yf
+        download = yf.download
+    names, days = list(asks), sorted({d for ds in asks.values() for d in ds})
+    out = {}
+    try:
+        raw = download(names, interval="1h", start=days[0].isoformat(), end=(days[-1] + timedelta(days=1)).isoformat(), group_by="ticker",
+                       auto_adjust=False, progress=False, threads=True)
+    except Exception:  # noqa: BLE001
+        return {}
+    for t in names:
+        try:
+            h = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
+            h = h.dropna(subset=["Open", "High", "Low", "Close"])
+        except KeyError:
+            continue
+        on = pd.DatetimeIndex(h.index).date
+        out[t] = {}
+        for d in asks[t]:
+            b = h[on == d]
+            if len(b):
+                out[t][d] = {"Open": float(b["Open"].iloc[0]), "High": float(b["High"].max()), "Low": float(b["Low"].min()),
+                             "Close": float(b["Close"].iloc[-1]), "Volume": float(b["Volume"].fillna(0).sum())}
+    return out
+
+
+def yahoo_dividends(ticker: str) -> dict[date, float]:
+    import yfinance as yf
+    return {pd.Timestamp(d).date(): float(v) for d, v in yf.Ticker(ticker).dividends.items()}
+
+
+def yahoo_close(ticker: str) -> tuple[date, float] | None:
+    """(session, its official close) of Yahoo's last regular price, when that is from a close: until the next session opens."""
+    import yfinance as yf
+    t = yf.Ticker(ticker)
+    t.history(period="1d")
+    m = t.get_history_metadata() or {}
+    when = m.get("regularMarketTime")
+    when = pd.Timestamp(when, unit="s", tz="UTC") if isinstance(when, (int, float)) else pd.Timestamp(when)
+    when = when.tz_convert(NY)
+    return (when.date(), float(m["regularMarketPrice"])) if when.hour >= 13 and when < pd.Timestamp.now(tz=NY) - pd.Timedelta(minutes=20) else None
+
+
+def yahoo_first_trade(ticker: str) -> date | None:
+    """The first day Yahoo says the ticker traded."""
+    import yfinance as yf
+    t = yf.Ticker(ticker)
+    t.history(period="5d")
+    v = (t.get_history_metadata() or {}).get("firstTradeDate")
+    if v is None:
+        return None
+    return (pd.Timestamp(v, unit="s", tz="UTC") if isinstance(v, (int, float)) else pd.Timestamp(v)).date()
+
+
+# ---- the small file of filled bars: when Yahoo lacks a day for every ticker, a restart does not ask Tradier 550 times again
+def _load(path: Path | None) -> None:
+    if not path:
+        return
+    try:
+        got = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    with _lock:
+        got = got if isinstance(got, dict) else {}
+        for t, d in got.pop("_listed", {}).items():
+            _listed.setdefault(t, date.fromisoformat(d))
+        for t, days in got.items():
+            for d, row in days.items():
+                if (t, d) not in _memo or _memo[t, d]["at"] < row["at"]:
+                    _memo[t, d] = row
+
+
+def _fresh(row: dict) -> bool:
+    return (ny_today() - date.fromisoformat(row["at"])).days <= (KEEP_NONE_DAYS if row["src"] == "no trades" else KEEP_BAR_DAYS)
+
+
+def _save(path: Path | None) -> None:
+    if not path:
+        return
+    _load(path)                                                   # another app may have saved since
+    with _lock:
+        out = {"_listed": {t: d.isoformat() for t, d in _listed.items()}}
+        for (t, d), row in _memo.items():
+            if row["src"] != APPROX and _fresh(row):              # an approximate bar is asked again: Tradier may have it then
+                out.setdefault(t, {})[d] = row
+    try:
+        tmp = Path(path).with_name(f"{Path(path).name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+# ---- the check
+def _factor(df: pd.DataFrame, d: date, dividends) -> tuple[float, float]:
+    """(Adj Close / Close for the day, the dividend the next session goes without, else 0), from the bars around it."""
+    if "Adj Close" not in df:
+        return 1.0, 0.0
+    f = (df["Adj Close"] / df["Close"]).dropna()
+    when = pd.DatetimeIndex(f.index)
+    when = (when.tz_localize(None) if when.tz is not None else when).normalize()
+    before, after = f[(when < pd.Timestamp(d))], f[(when > pd.Timestamp(d))]
+    a, b = float(before.iloc[-1]) if len(before) else None, float(after.iloc[0]) if len(after) else 1.0
+    if a is None or abs(a / b - 1) < 1e-6:
+        return b, 0.0
+    low, high = when[when < pd.Timestamp(d)][-1].date(), when[when > pd.Timestamp(d)][0].date() if len(after) else ny_today()
+    try:
+        ex = {x: v for x, v in dividends().items() if low < x <= high}
+    except Exception:  # noqa: BLE001
+        ex = {}
+    if ex and max(ex) <= d:                                       # it went ex-dividend that day: already on the newer footing
+        return b, 0.0
+    return a, max((v for x, v in ex.items() if x > d), default=0.0)
+
+
+def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: str | None = None, through: date | None = None,
+           start: date | None = None, path: Path | None = None, hourly: bool = True, fill: bool = True, log=print, get=None,
+           download=None, dividends=yahoo_dividends, last_close=yahoo_close, first_trade=None) -> tuple[dict[str, dict], Report]:
+    """Check Yahoo's daily bars as traded ({ticker: Open, High, Low, Close, Volume and maybe Adj Close}) for every session up to
+    through (yesterday, New York) and find the missing ones. Returns ({ticker: {day: row with Adj Close}}, Report): the rows to put in
+    (put()). start: the first day asked for; with first_trade (yahoo_first_trade) a history that starts later than both is an
+    error. fill=False only checks. path: the file of filled bars."""
+    through = through or ny_today() - timedelta(days=1)
+    names = [t for t, df in bars.items() if kind(t) and df is not None and len(df)]
+    rep = Report(tickers=len(names), last=through)
+    if not names:
+        return {}, rep
+    firsts = {t: pd.Timestamp(bars[t].index[0]).date() for t in names}
+    rep.first = min(firsts.values())
+    days, exact = sessions(rep.first, through)
+    need = {t: got for t in names if (got := lacking(bars[t], days, kind(t) == "stock"))}
+    if start and first_trade:
+        late = [t for t in names if kind(t) == "stock" and (firsts[t] - start).days > 10]
+        _load(path)
+        known = len(_listed)
+        rep.short = _too_short(late, firsts, start, first_trade)
+        if len(_listed) > known:
+            _save(path)
+    if not need:
+        return {}, rep
+    rep.lacking = {t: [d for d, why in ds.items() if why == "missing"] for t, ds in need.items()}
+    rep.lacking = {t: ds for t, ds in rep.lacking.items() if ds}
+    if not fill:
+        rep.errors = dict(rep.lacking)
+        return {}, rep
+    with _many if len(need) > 20 else nullcontext():              # a second thread then finds them filled, instead of asking again
+        rows, factor = _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close)
+    out: dict[str, dict] = {}
+    for t, ds in need.items():
+        for d, why in ds.items():
+            row = rows.get((t, d))
+            if row and row["src"] != "no trades":
+                f = (factor.get((t, d)) or _factor(bars[t], d, lambda t=t: dividends(t)))[0]
+                out.setdefault(t, {})[d] = {**{k: row[k] for k in FIELDS}, "Adj Close": row["Close"] * f}
+                rep.filled[t, d] = row["src"]
+            elif not row and why == "missing" and exact:
+                rep.errors.setdefault(t, []).append(d)
+            elif not row and why == "no volume":                  # nobody to ask: an unchanged price is a day without a trade
+                x = own_row(bars[t], d)
+                if exact and x.get("High") != x.get("Low"):
+                    rep.errors.setdefault(t, []).append(d)
+    _closed_market(rep)
+    for t, ds in list(rep.errors.items()):                        # delisted or halted: one line, not one a day
+        after = [d for d in days if d > _last_bar(bars[t], through)]
+        if len(after) >= 3 and set(after) <= set(ds):
+            rep.short[t] = f"no prices from any source since {_last_bar(bars[t], through):%m/%d/%Y} (delisted, renamed or halted?)"
+            rep.errors[t] = [d for d in ds if d not in after]
+            if not rep.errors[t]:
+                del rep.errors[t]
+    return out, rep
+
+
+def _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close) -> tuple[dict, dict]:
+    """repair()'s asking: ({(ticker, day): {"src", Open..Volume} or {"src": "no trades"}}, {(ticker, day): _factor() where known})."""
+    _load(path)
+    rows: dict[tuple, dict] = {}
+
+    def before(t, d):                                             # Yahoo's close of the day before: a split since the bar was kept changes it
+        i = pd.DatetimeIndex(bars[t].index)
+        past = bars[t]["Close"][(i.tz_localize(None) if i.tz is not None else i) < pd.Timestamp(d)].dropna()
+        return float(past.iloc[-1]) if len(past) else None
+
+    def same_scale(got, now):
+        return not now or not got.get("ref") or abs(got["ref"] / now - 1) < 0.02
+    with _lock:
+        for t, ds in need.items():
+            for d in ds:
+                got = _memo.get((t, d.isoformat()))
+                if got and _fresh(got) and got["src"] != APPROX and same_scale(got, before(t, d)):
+                    rows[t, d] = got
+    new = {}
+
+    def left(stock_only=True):
+        out = {t: [d for d in ds if (t, d) not in rows and (t, d) not in new] for t, ds in need.items() if not stock_only or kind(t) == "stock"}
+        return dict(sorted(((t, ds) for t, ds in out.items() if ds), key=lambda kv: (kv[0] not in ("SPY", "QQQ"), -kv[1][-1].toordinal())))
+
+    def near(t, d):
+        df = bars[t]
+        i = pd.DatetimeIndex(df.index)
+        i = i.tz_localize(None) if i.tz is not None else i
+        day = pd.Timestamp(d)
+        return pd.concat([df[i < day].iloc[-10:], df[i > day].iloc[:10]]).dropna(subset=["Close"])
+
+    odd, factor, repaid = {}, {}, set()
+
+    def take(t, d, row, src):
+        why = valid(row, near(t, d))
+        if why == "odd" and (t, d) in odd and _agree(odd[t, d], row):
+            why = None                                            # two sources say the same: it was such a day
+        if why == "odd":
+            odd[t, d] = row
+        if why:
+            return
+        new[t, d] = {**{k: float(row[k]) for k in FIELDS}, "High": max(row[k] for k in PRICES), "Low": min(row[k] for k in PRICES), "src": src}
+
+    ask = left()
+    if ask and token:
+        if log and len(ask) > 20:
+            log(f"Yahoo lacks a day for {len(ask)} tickers: asking Tradier, about {max(1, round(len(ask) / 90))} min")
+        got = tradier_bars(ask, token, get, log)
+        for t, ds in ask.items():
+            if t not in got:
+                continue
+            for d in ds:
+                row = got[t].get(d)
+                if need[t][d] == "no volume" and (row is None or not row["Volume"] > 0):
+                    new[t, d] = {"src": "no trades"}
+                elif row and row["Volume"] == 0 and valid({**row, "Volume": 1.0}, None) is None:       # nobody traded: a flat candle
+                    new[t, d] = {**{k: float(row[k]) for k in FIELDS}, "src": "Tradier"}
+                elif row:
+                    take(t, d, row, "Tradier")
+                    paid = _factor(bars[t], d, lambda t=t: dividends(t))[1] if (t, d) not in new and row["Close"] < row["Low"] else 0
+                    if paid:                                      # low by the dividend (below), so far that it is under the day's low
+                        take(t, d, {**row, "Close": row["Close"] + paid}, "Tradier")
+                        repaid.add((t, d))
+    for (t, d) in list(new):                                      # Tradier's close on the day before a dividend is often low by it
+        if new[t, d]["src"] == "Tradier":
+            factor[t, d] = _factor(bars[t], d, lambda t=t: dividends(t))
+    # (off by exactly the dividend: SPY 09/17/2026 760.71, not 762.60; its open, high, low and volume are right)
+    before_ex = {k: paid for k, (_, paid) in factor.items() if paid and k not in repaid}
+    ask = left()
+    for t, d in before_ex:
+        ask.setdefault(t, []).append(d)
+    if ask and finviz:
+        got = finviz_bars({t: sorted(ds) for t, ds in ask.items()}, finviz, get, log)
+        for t, ds in ask.items():
+            for d in ds:
+                row = got.get(t, {}).get(d)
+                if not row:
+                    continue
+                if (t, d) not in new:
+                    take(t, d, row, "Finviz")
+                elif valid(row, None) is None:
+                    before_ex[t, d] = row["Close"] - new[t, d]["Close"] if abs(row["Close"] / new[t, d]["Close"] - 1) > EX_DIFF else 0.0
+    for k, off in before_ex.items():                              # without Finviz: the dividend itself is put back
+        if off and new[k]["src"] == "Tradier":
+            c = new[k]["Close"] + off
+            new[k].update(Close=c, High=max(new[k]["High"], c), Low=min(new[k]["Low"], c))
+    ask = {t: ds for t, all_ in left(False).items() if (ds := [d for d in all_ if need[t][d] == "missing"])} if hourly else {}
+    if ask:
+        for t, by in hourly_bars(ask, download).items():
+            for d, row in by.items():
+                if not all(row[k] > 0 for k in PRICES) or not (kind(t) == "index" or row["Volume"] > 0):
+                    continue
+                own = own_row(bars[t], d)                         # what Yahoo's own unfinished row does have is better
+                row = {**row, **own}
+                if d == through and len(ask) <= 20:               # until the next open its last price is the official close
+                    try:
+                        got = last_close(t)
+                    except Exception:  # noqa: BLE001
+                        got = None
+                    if got and got[0] == d:
+                        row["Close"] = got[1]
+                new[t, d] = {**row, "High": max(row[k] for k in PRICES), "Low": min(row[k] for k in PRICES), "src": APPROX}
+    today = ny_today().isoformat()
+    if new:
+        with _lock:
+            _memo.update({(t, d.isoformat()): {**row, "at": today, "ref": before(t, d)} for (t, d), row in new.items()})
+        _save(path)
+    rows.update(new)
+    return rows, factor
+
+
+def own_row(df: pd.DataFrame, d: date) -> dict:
+    """The values above 0 that Yahoo's row for the day does have ({} without a row)."""
+    i = pd.DatetimeIndex(df.index)
+    got = df[(i.tz_localize(None) if i.tz is not None else i).normalize() == pd.Timestamp(d)]
+    return {k: float(got[k].iloc[-1]) for k in FIELDS if len(got) and got[k].iloc[-1] > 0}
+
+
+def _last_bar(df: pd.DataFrame, through: date) -> date:
+    """The last day up to through with a price."""
+    i = pd.DatetimeIndex(df.index)[df["Close"].notna().to_numpy()]
+    return max(d for d in i.date if d <= through)
+
+
+def _closed_market(rep: Report) -> None:
+    """A day no source has for any of 20 or more tickers is a day the exchange stayed shut (the calendar can be older than that)."""
+    n = Counter(d for ds in rep.errors.values() for d in ds)
+    have = {d for _, d in rep.filled}
+    shut = {d for d, k in n.items() if k >= 20 and k >= 0.95 * rep.tickers and d not in have}
+    if shut and all(d < ny_today() - timedelta(days=5) for d in shut):
+        rep.errors = {t: ds for t, all_ in rep.errors.items() if (ds := [d for d in all_ if d not in shut])}
+
+
+def _too_short(late: list[str], firsts: dict, start: date, first_trade) -> dict[str, str]:
+    """{ticker: text} for histories that start more than 10 days after the day asked for and after the ticker's first trade."""
+    def one(t):
+        if t not in _listed:
+            try:
+                got = first_trade(t)
+            except Exception:  # noqa: BLE001
+                got = None
+            if got:
+                _listed[t] = got
+        return t, _listed.get(t)
+    out = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for t, listed in pool.map(one, late):
+            if listed and (firsts[t] - max(listed, start)).days > 10:
+                out[t] = f"history cut short: it starts {firsts[t]:%m/%d/%Y}, expected {max(listed, start):%m/%d/%Y}"
+    return out
+
+
+def put(df: pd.DataFrame, rows: dict[date, dict]) -> pd.DataFrame:
+    """One ticker's bars with the found rows in place."""
+    if not rows:
+        return df
+    tz = pd.DatetimeIndex(df.index).tz
+    add = pd.DataFrame.from_dict({pd.Timestamp(d, tz=tz): r for d, r in rows.items()}, orient="index")
+    add = add.reindex(columns=df.columns)
+    keep = df[~pd.DatetimeIndex(df.index).normalize().isin(add.index)]
+    return pd.concat([keep, add]).sort_index().rename_axis(df.index.name)
+
+
+def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo's weekly bars (dated Monday) with the newest one made from its days (it has today's candle then, also on a week's
+    first day), and every earlier one that is not there or whose volume lacks a day."""
+    if weekly.empty or daily.empty:
+        return weekly
+    monday = daily.index.normalize() - pd.to_timedelta(daily.index.weekday, unit="D")
+    g = daily.groupby(monday)
+    made = pd.DataFrame({"Open": g["Open"].first(), "High": g["High"].max(), "Low": g["Low"].min(), "Close": g["Close"].last(),
+                         "Volume": g["Volume"].sum()}).astype(float)
+    if daily.index[0].normalize() > made.index[0] + pd.Timedelta(days=0 if len(made) > 1 else 6):
+        made = made.iloc[1:]                                      # the days start inside that week
+    at = weekly.index.normalize() - pd.to_timedelta(weekly.index.weekday, unit="D")
+    volume = weekly["Volume"].groupby(at).sum().reindex(made.index)
+    use = ~(volume * 1.02 >= made["Volume"]) & (made.index >= at[0])      # also where Yahoo has no such week
+    if len(use):
+        use.iloc[-1] = True
+    made = made[use]
+    return pd.concat([weekly[~at.isin(made.index)], made]).sort_index().rename_axis(weekly.index.name)

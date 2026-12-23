@@ -15,6 +15,11 @@ Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quo
 app Settings -> Secrets), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
 (`FINNHUB_API_KEY`) or Yahoo's last price (`quotes.py`). History is
 Yahoo's, dividend-adjusted, kept 15 minutes; the quote is asked again on every Show (20 seconds). The weekly chart's newest bar is rebuilt from that week's days.
+Every NYSE day from the first bar to yesterday is checked (owner, 2026-12-23: Yahoo lost 12/22 for every ticker, and the change was
+measured from 12/21). A day Yahoo lacks is filled for that ticker from Tradier, else Finviz (`FINVIZ_AUTH`, optional), else Yahoo's
+hourly bars; small text over the charts says so, and a day nobody has is a large red error. Indexes go straight to Yahoo.
+The code is `pricefeed.py`, the same file as in AutoTasks (`common/`), IndexStrats and portMonitor: change it in AutoTasks and run
+`python -m common.sync_pricefeed` there; `tests/test_pricefeed_copy.py` fails when the copies differ.
 Candle hover: `OHL: o, h, l`, `C: close ▲/▼ %` (green / red, from the previous close), `Rel Vol: 1.35x; dd/mm/yy`.
 Lines: EMA 9 (light green), SMA 21 (purple), SMA 50 (black), SMA 200 (light blue) and Supertrend(10, 4) (cyan while
 bullish, orange while bearish; TradingView's rule, the same as stdist), all on the full history.

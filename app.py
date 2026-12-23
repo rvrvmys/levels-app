@@ -7,13 +7,14 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import charts
+import pricefeed
 import quotes
 import spy_qqq_levels as lv
 import zone_tools as wb
 
 # Streamlit Cloud keeps its Python process across a redeploy, so a module imported before an update stays old:
 # reload the helper modules on every run.
-for _m in (wb, lv, charts, quotes):                       # zone_tools first: the other two use it
+for _m in (wb, lv, charts, pricefeed, quotes):            # zone_tools and pricefeed before the modules that use them
     importlib.reload(_m)
 
 st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
@@ -62,11 +63,10 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
 
 @st.cache_data(ttl=900, show_spinner=False)
 def history(ticker: str) -> dict:
-    """Yahoo's dividend-adjusted bars per timeframe, kept 15 minutes."""
+    """Yahoo's dividend-adjusted bars per timeframe, every session checked (quotes.whole), kept 15 minutes."""
     warnings.filterwarnings("ignore")
-    raw = {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
-           for tf, cfg in lv.TIMEFRAMES.items()}
-    return {tf: quotes.fill_skipped_days(ticker, df) if lv.TIMEFRAMES[tf]["interval"] == "1d" else df for tf, df in raw.items()}
+    return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
+            for tf, cfg in lv.TIMEFRAMES.items()}
 
 
 @st.cache_data(ttl=20, show_spinner=False)
@@ -76,9 +76,11 @@ def load(ticker: str) -> dict:
     tfs = {cfg["interval"]: tf for tf, cfg in lv.TIMEFRAMES.items()}
     d, w = tfs.get("1d"), tfs.get("1wk")
     if d:                                          # today's candle the stdist way: Tradier, Yahoo, Finnhub (owner, 2026-12-21)
+        found = raw[d].attrs
         raw[d] = quotes.today_candle(ticker, raw[d])
         if w:
-            raw[w] = quotes.week_from_days(raw[w], raw[d])
+            raw[w] = pricefeed.week_from_days(raw[w], raw[d])
+        raw[d].attrs = found
     return raw
 
 
@@ -155,6 +157,11 @@ try:
 except Exception as exc:
     st.error(f"Could not load {ticker}: {exc}")
     st.stop()
+for df in data.values():                               # a day of prices nobody has: large; a day filled in: small (owner, 2026-12-23)
+    if df.attrs.get("problems"):
+        st.error("### Missing price data\n" + "\n".join(f"- {x}" for x in df.attrs["problems"]))
+    if df.attrs.get("notes"):
+        st.caption(" · ".join(df.attrs["notes"]))
 
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)

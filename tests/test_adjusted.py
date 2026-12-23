@@ -9,6 +9,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import spy_qqq_levels as lv  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_missing_day_check(monkeypatch):
+    import quotes
+    monkeypatch.setattr(quotes, "whole", lambda ticker, df, start: df)     # made-up bars; the check: test_quotes.py
+
+
 def _bars():
     idx = pd.bdate_range("2026-01-05", periods=3, tz="America/New_York")
     c = pd.Series([100.0, 102.0, 104.0], index=idx)
