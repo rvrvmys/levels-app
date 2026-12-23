@@ -163,3 +163,20 @@ def test_every_chart_opens_with_the_first_step():
         seen = df[x >= steps[0][0]]
         assert rng[0] < seen["Low"].min() and rng[1] > seen["High"].max()
         assert rng[0] > seen["Low"].min() - 6 and (len(steps) == 1 or rng[0] > df["Low"].min())
+
+
+def test_after_hours_line_and_its_label_inside_the_chart():
+    """A dotted black line at the last after-hours price, bold "AH" on it, inside the chart (owner, 2026-12-23)."""
+    from datetime import datetime, timezone
+    x = pd.bdate_range("2025-06-24", "2026-12-23")
+    p = np.full(len(x), 100.0)
+    df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p, "Volume": 1e6}, index=x)
+    ah = dict(price=130.0, at=datetime(2026, 12, 23, 22, 31, tzinfo=timezone.utc))
+    plain, fig = (charts.build_figure(df, "T", [], [], {}, False, 800, ah=a) for a in (None, ah))
+    line, label = fig.layout.shapes[-1], fig.layout.annotations[-1]
+    assert (line.y0, line.y1, line.line.dash, line.line.color, line.xref) == (130.0, 130.0, "dot", "#000", "paper") and not plain.layout.shapes
+    assert label.text == "<b>AH 130.00</b>" and 0.15 < label.x <= 0.9 and "+30.00%" in label.hovertext and "04:31 PM Central" in label.hovertext
+    assert fig.layout.yaxis.range[1] > 130 > plain.layout.yaxis.range[1]             # a big move stays in view
+    assert "AH = 130.0;" in charts.chart_html(df, "T", [], [], {}, False, 800, ah=ah) and "AH = null;" in charts.chart_html(df, "T", [], [], {}, False, 800)
+    last = df.iloc[-126:]
+    assert charts.ah_spot(last.assign(High=[101.0] * 100 + [131.0] * 26), 130.0, 0.5) < 0.8   # not over the newest candles

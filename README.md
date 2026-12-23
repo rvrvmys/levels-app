@@ -67,6 +67,10 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   axis out makes the chart itself shorter (price pane down to 160 px, the frame on the page with it; volume pane unchanged),
   zooming back in makes it taller again up to its normal height, then zooms in as usual; double-tap restores
   the full height (owner, 2026-12-21).
+* **After hours (AH) line:** from the close until 4 AM New York of the next session, a dotted black line at the last after-hours
+  trade, bold `AH 734.87` on it inside the chart, on both charts (owner, 2026-12-23; hover: change from the close, time). From
+  Tradier's one-minute bars (`quotes.after_hours`; needs `TRADIER_TOKEN`). Candles, zones and averages keep the official close. No
+  line for indexes and coins, or without an after-hours trade. The price axis takes the line in, also after a big move.
 * **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a

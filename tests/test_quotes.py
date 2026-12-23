@@ -137,3 +137,39 @@ def test_spy_asks_the_common_code_for_the_history_file_with_the_secret(monkeypat
     df = pd.DataFrame({c: [1.0] for c in pricefeed.FIELDS}, index=pd.DatetimeIndex(["2026-12-22"]))
     out = quotes.whole("SPY", df, None)
     assert seen["history"] is True and seen["file_token"] == "k" and "ends 12/18/2026" in out.attrs["notes"][0]
+
+
+def test_after_hours_is_the_last_trade_after_the_close(monkeypatch):
+    """The AH line (owner, 2026-12-23): Tradier's one-minute bars after the close; its quote stays on the official close."""
+    monkeypatch.setattr(quotes, "_secret", lambda n: "t")
+    at = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=quotes.NY)
+    asked = []
+    bars = [{"time": "2026-12-21T16:00:00", "close": 17.45}, {"time": "2026-12-21T16:31:00", "close": 17.9}, {"time": "2026-12-21T17:02:00", "close": 18.1}]
+    answer = {"series": {"data": bars}}
+    monkeypatch.setattr(pricefeed, "_get", lambda url, params, *a, **k: asked.append(params) or (json.dumps(answer), {}))
+    got = quotes.after_hours("BRK-B", at(21, 18))
+    assert got == {"price": 18.1, "at": at(21, 17, 2)} and asked[0]["symbol"] == "BRK/B" and asked[0]["session_filter"] == "all"
+    assert asked[0]["start"] == "2026-12-21 16:00" and asked[0]["end"] == "2026-12-21 20:00"
+    assert quotes.after_hours("LYNX", at(22, 1))["price"] == 18.1                    # the night after: still that evening's
+    assert asked[-1]["start"] == "2026-12-21 16:00"
+    asked.clear()
+    assert quotes.after_hours("LYNX", at(21, 15)) is None                            # the session is open
+    assert quotes.after_hours("LYNX", at(22, 5)) is None and quotes.after_hours("^GSPC", at(21, 18)) is None and not asked   # premarket; an index
+    quotes.after_hours("LYNX", at(24, 14))                                           # Christmas Eve closes at 1 PM
+    assert asked[0]["start"] == "2026-12-24 13:00"
+    for empty in ({"series": None}, {"series": {"data": bars[0]}}):                  # no trade yet; one bar comes without a list
+        answer = empty
+        assert quotes.after_hours("LYNX", at(21, 18)) is None
+
+
+def test_tradiers_daily_bar_when_its_quote_is_cleared_and_yahoo_lacks_the_day(monkeypatch):
+    monkeypatch.setattr(quotes, "_secret", lambda n: "t")
+    monkeypatch.setattr(quotes, "tradier_quote", lambda t, s: None)
+    row = {"Open": 15.2, "High": 17.6, "Low": 15.0, "Close": 17.5, "Volume": 1.6e6}
+    asked = []
+    monkeypatch.setattr(pricefeed, "tradier_bars", lambda asks, token: asked.append(asks) or {t: {ds[0]: row} for t, ds in asks.items()})
+    df = quotes.today_candle("LYNX", _daily().iloc[:-1], NOW)
+    assert df.index[-1] == pd.Timestamp("2026-12-21") and df.iloc[-1].to_dict() == row and len(asked) == 1
+    quotes.today_candle("LYNX", _daily().iloc[:-1], NOW.replace(hour=11))            # not during the session
+    quotes.today_candle("LYNX", _daily(blank=False), NOW)                            # Yahoo has the day
+    assert len(asked) == 1

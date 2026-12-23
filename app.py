@@ -34,7 +34,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
-6, 12 and 18 months on the daily chart and 1, 2 and 3 years on the weekly one. The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. Type a ticker anywhere on the page and press Enter to
+6, 12 and 18 months on the daily chart and 1, 2 and 3 years on the weekly one. The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
 chart it. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
@@ -80,7 +80,7 @@ def load(ticker: str) -> dict:
         raw[d] = quotes.today_candle(ticker, raw[d])
         if w:
             raw[w] = pricefeed.week_from_days(raw[w], raw[d], ticker)
-        raw[d].attrs = found
+        raw[d].attrs = {**found, "ah": quotes.after_hours(ticker)}       # the AH line (owner, 2026-12-23)
     return raw
 
 
@@ -163,6 +163,7 @@ for df in data.values():                               # a day of prices nobody 
     if df.attrs.get("notes"):
         st.caption(" · ".join(df.attrs["notes"]))
 
+ah = next((df.attrs["ah"] for df in data.values() if df.attrs.get("ah")), None)   # the last after-hours trade: a line on both charts, nothing else uses it
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
     head.markdown(f"<div class='lvsub lvsub-{tf}'>{tf} ({'6 months' if tf == 'Daily' else '1 year'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20); the chart writes the period it shows into it (charts.period_names)
@@ -179,10 +180,10 @@ for tf, cfg in lv.TIMEFRAMES.items():
             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
             zones, sd_zones, smas, tf == "Weekly", height)
     try:                                       # the chart drawn into the page itself, no frame: no scroll bar inside it,
-        st.html(charts.chart_div(*args, txt_zones=txt), unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
+        st.html(charts.chart_div(*args, txt_zones=txt, ah=ah), unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
     except TypeError:                          # an older Streamlit without JavaScript in st.html: the framed chart
-        st.iframe(charts.chart_html(*args, txt_zones=txt), height=height + 10) if hasattr(st, "iframe") else \
-            components.html(charts.chart_html(*args, txt_zones=txt), height=height + 10)
+        st.iframe(charts.chart_html(*args, txt_zones=txt, ah=ah), height=height + 10) if hasattr(st, "iframe") else \
+            components.html(charts.chart_html(*args, txt_zones=txt, ah=ah), height=height + 10)
     with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
         st.write("**Support / resistance zones**", [z["label"] for z in zones])
         st.write("**Supply / demand zones**", [b["label"] for b in sd_zones])

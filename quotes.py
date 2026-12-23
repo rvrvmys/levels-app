@@ -8,6 +8,10 @@ Close yet, and the history used to drop that row, so the chart ended at yesterda
    day's open / high / low / last / volume.
 2. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
    Yahoo's own last price (stdist uses Tradier's last price here; Yahoo's is the same official close).
+3. Else, once the session is over, Tradier's daily bar (late in the evening Tradier's quote has no open / high / low any more, and
+   Yahoo can lack the day; owner, 2026-12-23).
+
+after_hours() is only for the AH line: no candle, zone or average uses it.
 
 The weekly chart's newest bar is rebuilt from the daily bars of its week, so both charts end on the same candle.
 Without either key everything is Yahoo, as before, but the blank-close row is no longer lost.
@@ -16,6 +20,7 @@ pricefeed.py asks and reads every source: the same file as in AutoTasks, IndexSt
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -46,6 +51,46 @@ def tradier_quote(ticker: str, session) -> dict | None:
     open); None otherwise."""
     q = pricefeed.tradier_quotes([ticker], _secret("TRADIER_TOKEN")).get(ticker)
     return q if q and q["day"] == session and q["opened"] and q["open"] and q["price"] else None
+
+
+def session_close(day) -> datetime:
+    """When the NYSE closes that day (1 PM on a half day)."""
+    try:
+        import exchange_calendars as xc
+        return xc.get_calendar("XNYS").session_close(day.isoformat()).tz_convert(NY).to_pydatetime()
+    except Exception:
+        return datetime(day.year, day.month, day.day, 16, tzinfo=NY)
+
+
+def after_hours(ticker: str, now: datetime | None = None) -> dict | None:
+    """{price, at (New York time)} of the last trade after the last session's close, from Tradier's one-minute bars (its quote stays on
+    the official close); None during the session, from 4 AM of the next one (premarket trades then), without such a trade, and for
+    what Tradier does not have (indexes, coins)."""
+    now, token, symbol = now or datetime.now(NY), _secret("TRADIER_TOKEN"), pricefeed.tradier_symbol(ticker)
+    days = pricefeed.sessions(now.date() - timedelta(days=10), now.date())[0]
+    if days and days[-1] == now.date() and now.hour < 4:
+        days = days[:-1]                                # the night after the session before
+    if not token or not symbol or not days or now <= (close := session_close(days[-1])):
+        return None
+    at = lambda t: t.strftime("%Y-%m-%d %H:%M")
+    try:
+        text = pricefeed._get(pricefeed.TRADIER_HOST + "/v1/markets/timesales",
+                              {"symbol": symbol, "interval": "1min", "start": at(close), "end": at(close + timedelta(hours=4)), "session_filter": "all"},
+                              {"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=10)[0]
+        rows = (json.loads(text).get("series") or {}).get("data") or []
+        got = [(datetime.fromisoformat(r["time"]).replace(tzinfo=NY), r.get("close")) for r in (rows if isinstance(rows, list) else [rows])]
+    except Exception:                                   # only the line is missing then
+        return None
+    got = [(t, p) for t, p in got if t > close and _ok(p)]      # (the minute of the close itself is the closing auction)
+    return {"price": float(got[-1][1]), "at": got[-1][0]} if got else None
+
+
+def tradier_day(ticker: str, session) -> dict | None:
+    """The session's bar from Tradier's daily history, {Open..Volume}."""
+    if not pricefeed.tradier_symbol(ticker):
+        return None
+    row = pricefeed.tradier_bars({ticker: [session]}, _secret("TRADIER_TOKEN")).get(ticker, {}).get(session)
+    return row if row and pricefeed.valid(row, None) is None else None
 
 
 def finnhub_price(ticker: str, session) -> float | None:
@@ -94,6 +139,11 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
             df.loc[i, "Close"] = price
             df.loc[i, "High"] = max(float(df.loc[i, "High"]), price)
             df.loc[i, "Low"] = min(float(df.loc[i, "Low"]), price)
+    whole_day = len(df) and df.index[-1].date() == session and not pd.isna(df["Close"].iloc[-1])
+    if not q and not whole_day and pricefeed.sessions(session, session)[0] and now > session_close(session):
+        row = tradier_day(ticker, session)
+        if row:
+            df.loc[pd.Timestamp(session)] = pd.Series(row)
     return df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
 
 
