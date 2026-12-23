@@ -253,20 +253,24 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]
     y_full = [lo - span * 0.04, hi + span * 0.04]
+    steps = zoom_steps(x, x_full, weekly)
+    seen = df[x >= steps[0][0]]               # it opens with the first step, daily 6 months, weekly 1 year (owner, 2026-12-23), prices fitted like _JS fitY
+    s_lo, s_hi = float(seen["Low"].min()), float(seen["High"].max())
+    pad = ((s_hi - s_lo) or s_hi * 0.02) * 0.05
+    y_open = y_full if len(steps) == 1 else [s_lo - pad, s_hi + pad]
     fig.update_layout(
         title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin(sd_zones), t=80, b=40),
-        xaxis=dict(rangeslider=dict(visible=False), range=x_full,
+        xaxis=dict(rangeslider=dict(visible=False), range=steps[0],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
         yaxis2=dict(domain=[0, max(v_top, 0.001)], range=[0, max(vy + [2.0]) * 1.08], side="left", fixedrange=True, ticksuffix="x",
                     nticks=4, showgrid=True, gridcolor="rgba(0,0,0,0.08)", zeroline=False, visible=has_vol),
-        yaxis=dict(domain=[p_bottom, 1], range=y_full, side="left", nticks=26, tickformat=",.2f",
+        yaxis=dict(domain=[p_bottom, 1], range=y_open, side="left", nticks=26, tickformat=",.2f",
                    showgrid=True, gridcolor="rgba(0,0,0,0.10)", minor=dict(showgrid=True, gridcolor="rgba(0,0,0,0.04)", nticks=5),
                    fixedrange=False, showspikes=False),
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    steps = zoom_steps(x, x_full, weekly)
     fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly))   # for chart_html's double tap
     return fig
 
@@ -275,7 +279,7 @@ ZOOM_STEPS = {"daily": (6, 12), "weekly": (12, 24)}      # months a double click
 
 
 def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
-    """The x ranges a double click goes through, the whole chart (the opening view) last. A step that a young ticker's history
+    """The x ranges a double click goes through, the whole chart last; the first is the opening view. A step that a young ticker's history
     does not fill, or that is nearly all of it, is left out."""
     out = []
     for months in ZOOM_STEPS["weekly" if weekly else "daily"]:
@@ -334,7 +338,7 @@ _JS = r"""
   });
   gd.addEventListener("mouseleave", hide);
   // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12, 18 months; weekly 1, 2, 3 years; the last
-  // is the whole chart, which it opens with), prices fitted; from any other view (dragged, zoomed, shorter) back to the whole chart
+  // is the whole chart), prices fitted; it opens with the first, and any other view (dragged, zoomed, shorter) goes back to that
   function fitY(a, b){
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
@@ -361,7 +365,7 @@ _JS = r"""
     var at = Math.abs(fl.yaxis._length - LP0) < 2 ? XS.findIndex(function(r, i){
       var y = yOf(i), tol = (y[1] - y[0]) * 0.03;                  // a price axis stretched by hand is another view too
       return near(cur[0], r[0]) && near(cur[1], r[1]) && Math.abs(yr[0] - y[0]) < tol && Math.abs(yr[1] - y[1]) < tol; }) : -1;
-    var k = at < 0 ? XS.length - 1 : (at + 1) %% XS.length, r = XS[k];
+    var k = (at + 1) %% XS.length, r = XS[k];
     var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
     busy = true; Plotly.relayout(gd, upd).then(done, done);
   });

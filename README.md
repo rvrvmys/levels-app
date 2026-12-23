@@ -58,13 +58,14 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   left end. That space is as wide as the longest label, 12 px without supply / demand zones; a textbook label may reach into it.
 * **Mouse:** dashed horizontal and vertical lines follow it (the vertical one snaps to the nearest candle); the price
   shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
-* **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. Both charts open with all candles. Double-click
+* **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens with 6 months and the weekly with 1 year
+  (owner, 2026-12-23), for every ticker entered. Double-click
   or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6, 12, 18 months and again, weekly 1, 2, 3 years and
-  again; from any other view (dragged, zoomed, shorter) it goes back to all candles first. The heading over the chart follows: `Daily (6 months)`, or the first and last
+  again; from any other view (dragged, zoomed, shorter) it goes back to the opening view first. The heading over the chart follows: `Daily (6 months)`, or the first and last
   day shown after a drag or zoom, or `since Nov 19 '26` for a newly listed ticker. The price axis
   re-fits the candles in view. Zooming out never adds empty space: dates stop at the first / last candle; zooming the price
   axis out makes the chart itself shorter (price pane down to 160 px, the frame on the page with it; volume pane unchanged),
-  zooming back in makes it taller again up to its normal height, then zooms in as usual; double-tap to all candles restores
+  zooming back in makes it taller again up to its normal height, then zooms in as usual; double-tap restores
   the full height (owner, 2026-12-21).
 * **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),

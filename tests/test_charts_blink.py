@@ -94,7 +94,7 @@ def test_short_zone_labels_with_full_label_on_hover():
 
 
 def test_double_click_steps():
-    """Daily 6, 12, 18 months, weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the last one, all candles."""
+    """Daily 6, 12, 18 months, weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the first one."""
     for weekly, months, x in ((False, (6, 12), pd.date_range("2025-06-24", "2026-12-23", freq="B")),
                               (True, (12, 24), pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"))):
         full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
@@ -149,3 +149,17 @@ def test_the_heading_names_match_the_steps():
     assert names(pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"), True) == ["1 year", "2 years", "3 years"]
     assert names(pd.date_range("2026-04-01", "2026-12-23", freq="B"), False) == ["6 months", "since Apr 1 '26"]
     assert names(pd.date_range("2026-11-16", "2026-12-21", freq="W-MON"), True) == ["since Nov 16 '26"]
+
+
+def test_every_chart_opens_with_the_first_step():
+    """6 months daily, 1 year weekly, prices fitted to them (owner, 2026-12-23); a young ticker opens with all its candles."""
+    for weekly, x in ((False, pd.bdate_range("2025-06-24", "2026-12-23")), (True, pd.date_range("2023-12-25", "2026-12-21", freq="W-MON")),
+                      (False, pd.bdate_range("2026-11-19", "2026-12-23"))):
+        p = np.linspace(10, 100, len(x))
+        df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p, "Volume": 1e6}, index=x)
+        fig = charts.build_figure(df, "T", [], [], {}, weekly, 800)
+        steps, rng = fig._levels_ranges["steps"], fig.layout.yaxis.range
+        assert list(fig.layout.xaxis.range) == list(steps[0])
+        seen = df[x >= steps[0][0]]
+        assert rng[0] < seen["Low"].min() and rng[1] > seen["High"].max()
+        assert rng[0] > seen["Low"].min() - 6 and (len(steps) == 1 or rng[0] > df["Low"].min())
