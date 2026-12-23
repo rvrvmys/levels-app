@@ -104,16 +104,16 @@ def test_a_day_yahoo_lacks_is_filled_adjusted_and_said(monkeypatch, where):
     monkeypatch.setattr(quotes, "_secret", lambda n: "T" if n == "TRADIER_TOKEN" else None)
     row = {"date": "2026-12-22", "open": 100.5, "high": 102.0, "low": 99.0, "close": 101.0, "volume": 900}
     monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: (json.dumps({"history": {"day": row}}), {}))
-    df = lv.fetch_data("SPY", "2y", "1d", keep_blank_close=True)
+    df = lv.fetch_data("NVDA", "2y", "1d", keep_blank_close=True)
     assert df.loc["2026-12-22"].tolist() == [50.25, 51, 49.5, 50.5, 900] and len(df) == len(full)
-    assert df.attrs["notes"] == ["12/22/2026: missing at Yahoo, filled from Tradier for SPY"] and not df.attrs["problems"]
+    assert df.attrs["notes"] == ["12/22/2026: missing at Yahoo, filled from Tradier for NVDA"] and not df.attrs["problems"]
     pricefeed._memo.clear()
     monkeypatch.setattr(quotes, "_secret", lambda n: None)
     monkeypatch.setattr(pricefeed, "hourly_bars", lambda *a: {})
-    df = lv.fetch_data("SPY", "2y", "1d", keep_blank_close=True)
+    df = lv.fetch_data("NVDA", "2y", "1d", keep_blank_close=True)
     assert "NO PRICE" in df.attrs["problems"][0] and len(df) == len(full) - 1
     monkeypatch.setattr(pricefeed, "repair", lambda *a, **k: 1 / 0)
-    assert "check for missing days failed" in lv.fetch_data("SPY", "2y", "1d").attrs["problems"][0]
+    assert "check for missing days failed" in lv.fetch_data("NVDA", "2y", "1d").attrs["problems"][0]
 
 
 def test_todays_blank_close_is_left_for_todays_candle(monkeypatch):
@@ -121,5 +121,19 @@ def test_todays_blank_close_is_left_for_todays_candle(monkeypatch):
     df = _history()
     df.loc[df.index[-1], "Close"] = float("nan")
     monkeypatch.setattr(quotes, "_secret", lambda n: None)
-    out = quotes.whole("SPY", df, (df.index[0] - timedelta(days=1)).date())
+    out = quotes.whole("NVDA", df, (df.index[0] - timedelta(days=1)).date())
     assert out.equals(df) and not out.attrs["notes"] and not out.attrs["problems"]
+
+
+def test_spy_asks_the_common_code_for_the_history_file_with_the_secret(monkeypatch):
+    """SPY and QQQ: finished days from updateHistData's .csv file (owner, 2026-12-23)."""
+    seen = {}
+
+    def repair(bars, **kw):
+        seen.update(kw)
+        return {}, pricefeed.Report(files={"SPY": "updateHistData's file ends 12/18/2026: newer days are Yahoo's"})
+    monkeypatch.setattr(pricefeed, "repair", repair)
+    monkeypatch.setenv("INDEXSTRATS_TOKEN", "k")
+    df = pd.DataFrame({c: [1.0] for c in pricefeed.FIELDS}, index=pd.DatetimeIndex(["2026-12-22"]))
+    out = quotes.whole("SPY", df, None)
+    assert seen["history"] is True and seen["file_token"] == "k" and "ends 12/18/2026" in out.attrs["notes"][0]

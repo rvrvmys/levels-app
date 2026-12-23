@@ -103,7 +103,7 @@ def whole(ticker: str, df: pd.DataFrame, start) -> pd.DataFrame:
     "problems" (what nobody has), for the page."""
     try:
         rows, found = pricefeed.repair({ticker: df}, token=_secret("TRADIER_TOKEN"), finviz=_secret("FINVIZ_AUTH"), start=start,
-                                       first_trade=pricefeed.yahoo_first_trade)
+                                       first_trade=pricefeed.yahoo_first_trade, history=True, file_token=_secret("INDEXSTRATS_TOKEN"))
         out, notes, problems = pricefeed.put(df, rows.get(ticker, {})), found.notes(), found.problems()
     except Exception as exc:                            # Yahoo's own bars are still there, but it must not fail unseen
         out, notes, problems = df.copy(), [], [f"the check for missing days failed ({type(exc).__name__}): a day may be missing"]

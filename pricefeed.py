@@ -19,6 +19,9 @@ asked of the others, in this order:
   3. Yahoo's hourly bars      right prices; the volume misses the closing auction (15-20% low), so "approximate" (never for the
                               history files: hourly=False). The only backup for indexes
 
+SPY and QQQ (owner, 2026-12-23): their finished days come from updateHistData's adjusted .csv files (HISTORY_FILES), which keep the
+higher of Yahoo's and Tradier's volume; repair(history=True). Yahoo is only the backup. Not for updateHistData itself or backtests.
+
 A bar from 1 or 2 is used only when it makes sense (valid()), and is put on Yahoo's dividend-adjusted footing. A day without a
 trade (volume 0) is right when Tradier has none either. What nobody has is an error: shown by the app, never silent. The foreign
 indexes of FOREIGN are checked against their own exchange's days; futures, the dollar index, currencies and coins against NYSE's
@@ -54,6 +57,12 @@ FOREIGN = {"^NSEI": "XBOM", "^BSESN": "XBOM", "^FTSE": "XLON", "^GDAXI": "XETR",
 # never asked of Tradier or Finviz, Yahoo has them (owner, 2026-12-23); also every other symbol that starts with ^ or holds an =
 NOT_AT_TRADIER = US_INDEXES | {"^NSEI", "^BSESN", "^FTSE", "^GDAXI", "^FCHI", "^STOXX50E", "^N225", "^HSI", "DX-Y.NYB", "GC=F", "SI=F", "HG=F",
                                "CL=F", "NG=F", "ES=F", "NQ=F", "YM=F", "RTY=F", "ZN=F"}
+# the two tickers whose finished days are updateHistData's (IndexStrats data/), for the right volume (owner, 2026-12-23)
+HISTORY_FILES = {"SPY": "HistoricalData_SPY_adjusted.csv", "QQQ": "HistoricalData_QQQ_adjusted.csv"}
+HISTORY_URL = "https://api.github.com/repos/rvrvmys/IndexStrats/contents/data/"
+PRICE_OFF = 0.01             # a close in the file this far from Yahoo's is an error
+VOLUME_SAME, VOLUME_JUMP = 0.001, 1.25   # a higher volume than the file's is taken when it is between 0.1% and 25% higher
+FOOTING_MAX = 0.03           # the file may be this far from Yahoo's adjusted closes (a dividend it does not have yet); more is a split
 TRADIER_HOST = "https://api.tradier.com"
 TRADIER = TRADIER_HOST + "/v1/markets/history"
 FINVIZ = "https://elite.finviz.com/quote_export.ashx"
@@ -76,6 +85,7 @@ _listed: dict = {}           # {ticker: first trade}, kept in the same file unde
 _memo: dict = {}             # {(ticker, "YYYY-MM-DD"): {"src", "at", Open..Volume}}; "src": "no trades" has no prices
 _lock = threading.Lock()
 _many = threading.Lock()
+_newest: dict = {}           # {(ticker, day, today): Tradier's volume} of the history file's newest days
 
 
 @dataclass
@@ -88,6 +98,8 @@ class Report:
     filled: dict = field(default_factory=dict)
     errors: dict = field(default_factory=dict)
     short: dict = field(default_factory=dict)        # {ticker: text}: the history starts later than it should
+    files: dict = field(default_factory=dict)        # {SPY / QQQ: text}: its .csv file was not used, or ends too early
+    wrong: dict = field(default_factory=dict)        # {SPY / QQQ: text}: a price in that file that Yahoo does not have
 
     def notes(self) -> list[str]:
         """One line a day and source: "12/22/2026: missing at Yahoo, filled from Tradier for 541 tickers"."""
@@ -95,7 +107,7 @@ class Report:
         for (t, d), src in self.filled.items():
             by.setdefault((d, src), []).append(t)
         return [f"{d:%m/%d/%Y}: missing at Yahoo, filled from {src}{' (approximate volume)' if src == APPROX else ''} for {_who(ts)}"
-                for (d, src), ts in sorted(by.items())]
+                for (d, src), ts in sorted(by.items())] + [f"{t}: {text}" for t, text in sorted(self.files.items())]
 
     def problems(self) -> list[str]:
         """One line a day nobody had, and a line a history that starts too late."""
@@ -104,22 +116,27 @@ class Report:
             for d in days:
                 by.setdefault(d, []).append(t)
         return [f"{d:%m/%d/%Y}: NO PRICE from any source (Yahoo, Tradier, Finviz) for {_who(ts)}" for d, ts in sorted(by.items())] + \
-               [f"{t}: {text}" for t, text in sorted(self.short.items())]
+               [f"{t}: {text}" for t, text in sorted([*self.short.items(), *self.wrong.items()])]
 
     def add(self, other: "Report") -> None:
         """Take in a newer check: its tickers' old findings are replaced."""
         self.tickers = max(self.tickers, other.tickers)
-        for mine, new in ((self.lacking, other.lacking), (self.errors, other.errors), (self.short, other.short)):
+        for mine, new in ((self.lacking, other.lacking), (self.errors, other.errors), (self.short, other.short), (self.files, other.files),
+                          (self.wrong, other.wrong)):
             mine.update(new)
         self.filled.update(other.filled)
 
     def forget(self, names) -> None:
         names = set(names)
-        for d in (self.lacking, self.errors, self.short):
+        for d in (self.lacking, self.errors, self.short, self.files, self.wrong):
             for t in names & set(d):
                 del d[t]
         for k in [k for k in self.filled if k[0] in names]:
             del self.filled[k]
+
+
+def _days(ds: list[date], most: int = 5) -> str:
+    return ", ".join(f"{d:%m/%d/%Y}" for d in ds[:most]) + (f" and {len(ds) - most} more" if len(ds) > most else "")
 
 
 def _who(ts: list[str], most: int = 8) -> str:
@@ -514,6 +531,103 @@ def _save(path: Path | None) -> None:
         pass
 
 
+# ---- SPY and QQQ: updateHistData's files
+def history_file(ticker: str, token: str | None = None) -> tuple[pd.DataFrame | None, str]:
+    """(the ticker's file, oldest day first, "") from HIST_DATA_DIR, the IndexStrats folder beside this repo, or GitHub (token: may read
+    IndexStrats; the levels app on Streamlit has no folder); (None, why) without it."""
+    name, home = HISTORY_FILES[ticker], Path(__file__).resolve().parents
+    folders = [Path(os.environ["HIST_DATA_DIR"]).expanduser()] if os.environ.get("HIST_DATA_DIR") else []
+    folders += [up / repo / "data" for up in home[1:3] for repo in ("IndexStrats", "indexstrats", "indestrats")]
+    path = next((f / name for f in folders if (f / name).is_file()), None)
+    try:
+        if path:
+            text = path.read_text(encoding="utf-8-sig")
+        elif token:
+            text = _get(HISTORY_URL + name, {"ref": "main"}, {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json"})[0]
+        else:
+            return None, "no IndexStrats folder here and no INDEXSTRATS_TOKEN"
+        df = pd.read_csv(io.StringIO(text))
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.pop("Date"), format="%m/%d/%Y"))
+        df = df[list(FIELDS)].astype(float).sort_index()
+        df = df[~df.index.duplicated(keep="last") & (df > 0).all(axis=1)]
+        return (df, "") if len(df) else (None, "it is empty")
+    except Exception as exc:  # noqa: BLE001 - the type only: the text can hold the address
+        return None, f"{type(exc).__name__}{f' {exc.code}' if getattr(exc, 'code', None) else ''}"
+
+
+def _spans(factor: pd.Series) -> pd.Series:
+    """A number for each day that changes at every ex-dividend date (Adj Close / Close steps there)."""
+    out, n, ref = [], 0, None
+    for f in factor:
+        if ref is not None and abs(f / ref - 1) > 0.0002:
+            n, ref = n + 1, None
+        ref = ref or f
+        out.append(n)
+    return pd.Series(out, index=factor.index)
+
+
+def _from_file(t: str, df: pd.DataFrame, start: date | None, through: date, token, file_token, get, dividends) -> tuple[dict[date, dict], str, str]:
+    """({day: row as traded with Adj Close} for each finished day the ticker's history file has, what to say about it or "", what is
+    wrong with it or ""). repair() then checks every trading day of the result as for any other ticker.
+    The prices and volumes are the file's; df (Yahoo's bars) only gives the first day and the dividend footing: the file is on the one of
+    its last full download, and between an ex-dividend date and the next full download (a few days a quarter) its older days are put on
+    today's, or the chart would jump by the dividend. The newest two days, and the days the file does not have yet, get the higher of the
+    file's, Yahoo's and Tradier's volume: the file's own were written before the volume was final and are corrected by its next update."""
+    book, why = history_file(t, file_token)
+    said = f"updateHistData's file could not be read ({why}): Yahoo's bars are used" if book is None else ""
+    idx = pd.DatetimeIndex(df.index)
+    y = df.set_axis((idx.tz_localize(None) if idx.tz is not None else idx).normalize())
+    y = y[~y.index.duplicated(keep="last") & (y["Close"] > 0) & (y.index <= pd.Timestamp(through))]
+    adjusted = y["Adj Close"].where(y["Adj Close"] > 0, y["Close"]) if "Adj Close" in y else y["Close"]
+    factor, rows, wrong = adjusted / y["Close"], {}, ""
+    if book is not None:
+        book = book[(book.index >= (y.index[0] if len(y) else pd.Timestamp(start or idx.min().date()))) & (book.index <= pd.Timestamp(through))]
+        ratio = (adjusted / book["Close"]).dropna()
+        if len(ratio) < len(y) // 2:
+            said, book = "updateHistData's file has too few of the days: Yahoo's bars are used", book[:0]
+        each = ratio                                                     # one odd price at Yahoo does not count; a row written again
+        steps = [1.0, *ratio.groupby(_spans(factor[ratio.index])).median()]      # after the ex-dividend date is on the newer footing
+        ratio = each.map(lambda x: min(steps, key=lambda k: abs(x / k - 1)))
+        ratio = ratio.where((ratio - 1).abs() > 0.0003, 1.0)             # the file's two decimals
+        if ((ratio - 1).abs() > FOOTING_MAX).any():
+            said, book = "updateHistData's file is on other prices than Yahoo (a split?): Yahoo's bars are used", book[:0]
+        inside = (book[["Open", "Close"]].max(axis=1) <= book["High"] * 1.001) & (book[["Open", "Close"]].min(axis=1) >= book["Low"] * 0.999)
+        off = [] if book.empty else sorted({*book.index[~inside], *ratio.index[(each / ratio - 1).abs() > PRICE_OFF]})
+        if off:                                                          # which of the two is wrong is not known: said in red
+            wrong = f"updateHistData's file and Yahoo have different prices, or one makes no sense, on {_days([d.date() for d in off])}"
+        for day, r in book.iterrows():
+            d, f, k = day.date(), 1.0, 1.0
+            if day in ratio.index:
+                f, k = float(factor[day]), float(ratio[day])
+            elif len(ratio):                                             # Yahoo lacks the day: the side of an ex-dividend date it is on
+                f = _factor(df, d, dividends)[0]
+                before, after = ratio.index[ratio.index < day], ratio.index[ratio.index > day]
+                sides = [(float(factor[i]), float(ratio[i])) for i in [*before[-1:], *after[:1]]] + ([] if len(after) else [(1.0, 1.0)])
+                k = min(sides, key=lambda s: abs(s[0] - f))[1]
+            rows[d] = {**{c: float(r[c]) * k / f for c in PRICES}, "Volume": float(r["Volume"]), "Adj Close": float(r["Close"]) * k}
+    newer = sessions(max(rows) + timedelta(days=1), through)[0] if rows else []
+    holes = [d for d in sessions(min(rows), max(rows))[0] if d not in rows] if rows else []
+    if holes:
+        said = f"updateHistData's file lacks {_days(holes)}: taken from Yahoo or the backups"
+    if newer:
+        said = "; ".join(filter(None, [said, f"updateHistData's file ends {max(rows):%m/%d/%Y}: newer days are Yahoo's"]))
+    for d in newer or ([] if rows else [x.date() for x in y.index[-2:]]):
+        if pd.Timestamp(d) in y.index:
+            r = y.loc[pd.Timestamp(d)]
+            if all(r[c] > 0 for c in FIELDS):                            # a broken one is left to the check
+                rows[d] = {**{c: float(r[c]) for c in FIELDS}, "Adj Close": float(adjusted[pd.Timestamp(d)])}
+    last, today = sorted(rows)[-max(2, min(len(newer), 10)):], ny_today()
+    ask = [d for d in last if (t, d, today) not in _newest]
+    if ask and token:
+        got = tradier_bars({t: ask}, token, get).get(t) or {}
+        _newest.update({(t, d, today): got[d]["Volume"] for d in ask if d in got and got[d]["Volume"] > 0})
+    for d in last:                                                       # never lowered
+        mine = rows[d]["Volume"]
+        seen = (float(y["Volume"].get(pd.Timestamp(d), 0)), _newest.get((t, d, today), 0))
+        rows[d]["Volume"] = max([mine] + [v for v in seen if mine * (1 + VOLUME_SAME) < v <= mine * VOLUME_JUMP])
+    return rows, said, wrong
+
+
 # ---- the check
 def _factor(df: pd.DataFrame, d: date, dividends) -> tuple[float, float]:
     """(Adj Close / Close for the day, the dividend the next session goes without, else 0), from the bars around it."""
@@ -538,14 +652,30 @@ def _factor(df: pd.DataFrame, d: date, dividends) -> tuple[float, float]:
 
 def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: str | None = None, through: date | None = None,
            start: date | None = None, path: Path | None = None, hourly: bool = True, fill: bool = True, log=print, get=None,
-           download=None, dividends=yahoo_dividends, last_close=yahoo_close, first_trade=None) -> tuple[dict[str, dict], Report]:
+           download=None, dividends=yahoo_dividends, last_close=yahoo_close, first_trade=None, history: bool = False,
+           file_token: str | None = None) -> tuple[dict[str, dict], Report]:
     """Check Yahoo's daily bars as traded ({ticker: Open, High, Low, Close, Volume and maybe Adj Close}) for every session up to
     through (yesterday, New York) and find the missing ones. Returns ({ticker: {day: row with Adj Close}}, Report): the rows to put in
     (put()). start: the first day asked for; with first_trade (yahoo_first_trade) a history that starts later than both is an
-    error. fill=False only checks. path: the file of filled bars."""
+    error. fill=False only checks. path: the file of filled bars. history: SPY's and QQQ's finished days from HISTORY_FILES (rows for all
+    of them are returned); file_token: reads those files from GitHub where there is no IndexStrats folder."""
     through = through or ny_today() - timedelta(days=1)
-    names = [t for t, df in bars.items() if kind(t) and df is not None and len(df)]
+    ours = [t for t in bars if history and fill and t in HISTORY_FILES]
+    names = [t for t, df in bars.items() if kind(t) and df is not None and (len(df) or t in ours)]
     rep = Report(tickers=len(names), last=through)
+    if not names:
+        return {}, rep
+    book = {}
+    for t in [t for t in ours if t in names]:
+        rows, text, wrong = _from_file(t, bars[t], start, through, token, file_token, get, lambda t=t: dividends(t))
+        if text:
+            rep.files[t] = text
+        if wrong:
+            rep.wrong[t] = wrong
+        if rows:
+            book[t], bars = rows, {**bars, t: put(bars[t], rows)}
+        elif not bars[t]["Close"].notna().any():
+            names.remove(t)
     if not names:
         return {}, rep
     firsts = {t: pd.Timestamp(bars[t].index[0]).date() for t in names}
@@ -564,7 +694,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
         if len(_listed) > known:
             _save(path)
     if not need:
-        return {}, rep
+        return book, rep
     rep.lacking = {t: [d for d, why in ds.items() if why == "missing"] for t, ds in need.items()}
     rep.lacking = {t: ds for t, ds in rep.lacking.items() if ds}
     if not fill:
@@ -596,7 +726,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
             rep.errors[t] = [d for d in ds if d not in after]
             if not rep.errors[t]:
                 del rep.errors[t]
-    return out, rep
+    return {**out, **{t: {**rows, **out.get(t, {})} for t, rows in book.items()}}, rep
 
 
 def _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close) -> tuple[dict, dict, bool]:
@@ -766,9 +896,10 @@ def put(df: pd.DataFrame, rows: dict[date, dict]) -> pd.DataFrame:
     return pd.concat([keep, add]).sort_index().rename_axis(df.index.name)
 
 
-def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
+def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame, ticker: str = "") -> pd.DataFrame:
     """Yahoo's weekly bars (dated Monday) with the newest one made from its days (it has today's candle then, also on a week's
-    first day), and every earlier one that is not there, whose volume lacks a day, or that has no volume to tell by (an index)."""
+    first day), and every earlier one that is not there, whose volume lacks a day, or that has no volume to tell by (an index). SPY and
+    QQQ: every week the days cover, for the history files' volumes."""
     if weekly.empty or daily.empty:
         return weekly
     monday = daily.index.normalize() - pd.to_timedelta(daily.index.weekday, unit="D")
@@ -779,7 +910,10 @@ def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
         made = made.iloc[1:]                                      # the days start inside that week
     at = weekly.index.normalize() - pd.to_timedelta(weekly.index.weekday, unit="D")
     volume = weekly["Volume"].groupby(at).sum().reindex(made.index)
-    use = (~(volume * 1.02 >= made["Volume"]) | ~(made["Volume"] > 0)) & (made.index >= at[0])      # also where Yahoo has no such week
+    use = ~(volume * 1.02 >= made["Volume"]) | ~(made["Volume"] > 0)      # also where Yahoo has no such week
+    if ticker in HISTORY_FILES:
+        use[:] = True
+    use &= made.index >= at[0]
     if len(use):
         use.iloc[-1] = True
     made = made[use]

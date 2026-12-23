@@ -79,7 +79,7 @@ def load(ticker: str) -> dict:
         found = raw[d].attrs
         raw[d] = quotes.today_candle(ticker, raw[d])
         if w:
-            raw[w] = pricefeed.week_from_days(raw[w], raw[d])
+            raw[w] = pricefeed.week_from_days(raw[w], raw[d], ticker)
         raw[d].attrs = found
     return raw
 
