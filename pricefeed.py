@@ -267,7 +267,13 @@ def finviz_quotes(names: list[str], key: str, get=None) -> dict[str, dict]:
         rest = [t for t in names if t not in out and tradier_symbol(t)]
         if not rest:
             break
-        for row in csv.DictReader(io.StringIO(get(FINVIZ_NOW, {"v": "152", "t": ",".join(rest), "c": FINVIZ_COLUMNS, "auth": key}))):
+        try:
+            text = get(FINVIZ_NOW, {"v": "152", "t": ",".join(rest), "c": FINVIZ_COLUMNS, "auth": key})
+        except Exception:  # noqa: BLE001
+            if out:                                               # what the first answer had is still good
+                break
+            raise
+        for row in csv.DictReader(io.StringIO(text)):
             row = {str(k).lower(): v for k, v in row.items()}
             got = {k: v for k, name in (("open", "open"), ("high", "high"), ("low", "low"), ("close", "price"), ("volume", "volume"))
                    if (v := _positive(row.get(name)))}
