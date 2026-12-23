@@ -136,3 +136,16 @@ def test_supply_demand_labels_have_their_own_space():
     a = fig.layout.annotations[0]
     assert (a.xref, a.x, a.xanchor) == ("paper", 1, "left") and fig.layout.margin.r >= 5.5 * len(a.text)
     assert charts.build_figure(df, "T", [], [], {}, False, 800).layout.margin.r == charts.RIGHT_MARGIN
+
+
+def test_the_heading_names_match_the_steps():
+    """"Daily (18 months)" follows the double click (owner, 2026-12-23)."""
+    def names(x, weekly):
+        steps = charts.zoom_steps(x, [x[0], x[-1]], weekly)
+        got = charts.period_names(x, steps, weekly)
+        assert len(got) == len(steps)
+        return got
+    assert names(pd.date_range("2025-06-24", "2026-12-23", freq="B"), False) == ["6 months", "12 months", "18 months"]
+    assert names(pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"), True) == ["1 year", "2 years", "3 years"]
+    assert names(pd.date_range("2026-04-01", "2026-12-23", freq="B"), False) == ["6 months", "since Apr 1 '26"]
+    assert names(pd.date_range("2026-11-16", "2026-12-21", freq="W-MON"), True) == ["since Nov 16 '26"]

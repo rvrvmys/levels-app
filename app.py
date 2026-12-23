@@ -165,7 +165,7 @@ for df in data.values():                               # a day of prices nobody 
 
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
-    head.markdown(f"<div class='lvsub'>{tf} ({'18 months' if tf == 'Daily' else '3 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20)
+    head.markdown(f"<div class='lvsub lvsub-{tf}'>{tf} ({'18 months' if tf == 'Daily' else '3 years'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20); the chart writes the period it shows into it (charts.period_names)
     pct = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
                             help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:

@@ -266,7 +266,8 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    fig._levels_ranges = dict(y_full=y_full, steps=zoom_steps(x, x_full, weekly))   # for chart_html's double tap
+    steps = zoom_steps(x, x_full, weekly)
+    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly))   # for chart_html's double tap
     return fig
 
 
@@ -284,10 +285,19 @@ def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
     return out + [x_full]
 
 
+def period_names(x, steps: list, weekly: bool) -> list[str]:
+    """What the heading over the chart says at each of zoom_steps: "6 months", "2 years"; "since Nov 19 '26" for the whole chart of a
+    ticker listed later than the chart's period (owner, 2026-12-23)."""
+    names = [f"{m} months" if not weekly else f"{m // 12} year{'s' if m > 12 else ''}" for m in ZOOM_STEPS["weekly" if weekly else "daily"]]
+    whole = x[0] <= x[-1] - pd.DateOffset(months=36 if weekly else 18) + pd.Timedelta(days=20)
+    last = ("3 years" if weekly else "18 months") if whole else f"since {x[0]:%b} {x[0].day} '{x[0]:%y}"
+    return names[:len(steps) - 1] + [last]
+
+
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1];
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -331,8 +341,22 @@ _JS = r"""
     if (!isFinite(lo)) return Y0.slice();
     var pad = (hi - lo || hi * 0.02) * 0.05; return [lo - pad, hi + pad];
   }
+  function near(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; }
+  // the page's heading says the period on screen (owner, 2026-12-23): "Daily (6 months)"; dragged or zoomed: its first and last day
+  function heading(){
+    var el = document.querySelector(".lvsub-" + HEAD), cur = gd._fullLayout.xaxis.range; if (!el) return;
+    var i = XS.findIndex(function(r){ return near(cur[0], r[0]) && near(cur[1], r[1]); }), name = NAMES[i];
+    if (i < 0) {
+      var a = ts(cur[0]), b = ts(cur[1]), seen = T.filter(function(t){ return t >= a && t <= b; }); if (!seen.length) return;
+      var day = function(t){ var d = new Date(t); return d.toLocaleString("en-US", {month: "short", timeZone: "UTC"}) + " " + d.getUTCDate() + " '" + String(d.getUTCFullYear()).slice(2); };
+      name = day(seen[0]) + " to " + day(seen[seen.length - 1]);
+    }
+    var text = HEAD + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;     // the text only: the element is Streamlit's
+  }
+  gd.on("plotly_relayout", heading); heading();
   gd.on("plotly_doubleclick", function(){
-    var fl = gd._fullLayout, cur = fl.xaxis.range, near = function(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; };
+    var fl = gd._fullLayout, cur = fl.xaxis.range;
     var yOf = function(k){ return k === XS.length - 1 ? Y0.slice() : fitY(ts(XS[k][0]), ts(XS[k][1])); }, yr = fl.yaxis.range;
     var at = Math.abs(fl.yaxis._length - LP0) < 2 ? XS.findIndex(function(r, i){
       var y = yOf(i), tol = (y[1] - y[0]) * 0.03;                  // a price axis stretched by hand is another view too
@@ -405,7 +429,7 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
-                    steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]))
+                    steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 
