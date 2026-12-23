@@ -13,6 +13,7 @@ without a word, and apps measured the day's change from 12/21. So every ticker i
 to yesterday: the row is there, its open, high, low and close are filled in, and (except indexes) its volume. Only what is missing is
 asked of the others, in this order:
 
+  (the owner's rules for all apps: PRICE_DATA_RULES.md in AutoTasks)
   1. Tradier's daily bar      one request a ticker, whatever the number of days; 120 a minute, shared with portMonitor and the bot
   2. Finviz Elite's history   one request a ticker
   3. Yahoo's hourly bars      right prices; the volume misses the closing auction (15-20% low), so "approximate" (never for the
@@ -209,7 +210,7 @@ def _number(v) -> float:
 
 def tradier_symbol(ticker: str) -> str | None:
     """Yahoo's spelling -> Tradier's (BRK-B -> BRK/B; it does not know BRK.B); None for what Tradier does not have."""
-    return None if ticker in NOT_AT_TRADIER or ticker.startswith("^") or "=" in ticker else ticker.replace("-", "/")
+    return None if ticker in NOT_AT_TRADIER or ticker.startswith("^") or "=" in ticker or ticker.endswith("-USD") else ticker.replace("-", "/")
 
 
 def _positive(v) -> float | None:
@@ -480,13 +481,16 @@ def _load(path: Path | None) -> None:
     except (OSError, ValueError):
         return
     with _lock:
-        got = got if isinstance(got, dict) else {}
-        for t, d in got.pop("_listed", {}).items():
-            _listed.setdefault(t, date.fromisoformat(d))
-        for t, days in got.items():
-            for d, row in days.items():
-                if (t, d) not in _memo or _memo[t, d]["at"] < row["at"]:
-                    _memo[t, d] = row
+        try:
+            for t, d in got.pop("_listed", {}).items():
+                _listed.setdefault(t, date.fromisoformat(d))
+            for t, days in got.items():
+                for d, row in days.items():
+                    date.fromisoformat(row["at"])
+                    if row["src"] and ((t, d) not in _memo or _memo[t, d]["at"] < row["at"]):
+                        _memo[t, d] = row
+        except (AttributeError, KeyError, TypeError, ValueError):  # a damaged file only means asking again
+            return
 
 
 def _fresh(row: dict) -> bool:
@@ -546,10 +550,11 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
         return {}, rep
     firsts = {t: pd.Timestamp(bars[t].index[0]).date() for t in names}
     rep.first = min(firsts.values())
-    calendar = {c: sessions(rep.first, through, c) for c in {FOREIGN.get(t, "XNYS") for t in names}}
+    oldest = ny_today() - timedelta(days=HOURLY_DAYS)              # foreign indexes: as far back as hourly bars go
+    calendar = {c: sessions(rep.first if c == "XNYS" else max(rep.first, oldest), through, c) for c in {FOREIGN.get(t, "XNYS") for t in names}}
     days_of = {t: calendar[FOREIGN.get(t, "XNYS")][0] for t in names}
-    for t in set(names) & set(FOREIGN):                           # as far back as hourly bars go; Yahoo leaves out India's Saturday sessions
-        days_of[t] = [d for d in days_of[t] if d.weekday() < 5 and d > ny_today() - timedelta(days=HOURLY_DAYS)]
+    for t in set(names) & set(FOREIGN):                           # Yahoo leaves out India's Saturday sessions
+        days_of[t] = [d for d in days_of[t] if d.weekday() < 5]
     need = {t: got for t in names if (got := lacking(bars[t], days_of[t], kind(t) == "stock"))}
     if start and first_trade:
         late = [t for t in names if kind(t) == "stock" and (firsts[t] - start).days > 10]
@@ -758,7 +763,7 @@ def put(df: pd.DataFrame, rows: dict[date, dict]) -> pd.DataFrame:
 
 def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
     """Yahoo's weekly bars (dated Monday) with the newest one made from its days (it has today's candle then, also on a week's
-    first day), and every earlier one that is not there or whose volume lacks a day."""
+    first day), and every earlier one that is not there, whose volume lacks a day, or that has no volume to tell by (an index)."""
     if weekly.empty or daily.empty:
         return weekly
     monday = daily.index.normalize() - pd.to_timedelta(daily.index.weekday, unit="D")
@@ -769,7 +774,7 @@ def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
         made = made.iloc[1:]                                      # the days start inside that week
     at = weekly.index.normalize() - pd.to_timedelta(weekly.index.weekday, unit="D")
     volume = weekly["Volume"].groupby(at).sum().reindex(made.index)
-    use = ~(volume * 1.02 >= made["Volume"]) & (made.index >= at[0])      # also where Yahoo has no such week
+    use = (~(volume * 1.02 >= made["Volume"]) | ~(made["Volume"] > 0)) & (made.index >= at[0])      # also where Yahoo has no such week
     if len(use):
         use.iloc[-1] = True
     made = made[use]
