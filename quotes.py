@@ -123,15 +123,12 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None, 
 
 def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
     """weekly with its newest bar rebuilt from the daily bars of that week (Monday-based, as Yahoo's weeks), so it
-    carries today's candle too. A week the daily bars do not reach is left as it is."""
+    carries today's candle too, also on a new week's first day, before Yahoo has a bar for that week."""
     if weekly.empty or daily.empty:
         return weekly
-    wk = weekly.copy()
-    start = wk.index[-1].normalize()
-    days = daily[(daily.index >= start) & (daily.index < start + pd.Timedelta(days=7))]
-    if days.empty:
-        return wk.dropna(subset=["Open", "High", "Low", "Close"])
-    wk.loc[wk.index[-1], ["Open", "High", "Low", "Close", "Volume"]] = [
-        float(days["Open"].iloc[0]), float(days["High"].max()), float(days["Low"].min()),
-        float(days["Close"].iloc[-1]), float(days["Volume"].sum())]
-    return wk.dropna(subset=["Open", "High", "Low", "Close"])
+    last = daily.index[-1].normalize()
+    monday = last - pd.Timedelta(days=last.weekday())
+    d, wk = daily[daily.index >= monday], weekly[(weekly.index < monday) | (weekly.index >= monday + pd.Timedelta(days=7))].copy()
+    wk.loc[monday, ["Open", "High", "Low", "Close", "Volume"]] = [
+        float(d["Open"].iloc[0]), float(d["High"].max()), float(d["Low"].min()), float(d["Close"].iloc[-1]), float(d["Volume"].sum())]
+    return wk.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()

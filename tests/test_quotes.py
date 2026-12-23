@@ -68,3 +68,10 @@ def test_blank_close_still_filled_after_midnight_new_york(monkeypatch):
     assert at(2026, 12, 22, 0, 54) == "2026-12-21" and at(2026, 12, 22, 9, 29) == "2026-12-21"
     assert at(2026, 12, 22, 9, 31) == "2026-12-18"                      # the last price is Tuesday's now
     assert quotes._still_last(datetime(2026, 12, 18).date(), datetime(2026, 12, 20, 12, tzinfo=quotes.NY))      # Sunday
+
+
+def test_a_new_week_yahoo_has_no_bar_for_yet_is_added():
+    days = _daily(blank=False)
+    wk = pd.DataFrame({"Open": [14.0], "High": [15.41], "Low": [13.9], "Close": [15.12], "Volume": [3e6]}, index=pd.to_datetime(["2026-12-14"]))
+    out = quotes.week_from_days(wk, days)
+    assert list(out.index.strftime("%m-%d")) == ["12-14", "12-21"] and out["Close"].iloc[-1] == 17.4
