@@ -19,8 +19,9 @@ asked of the others, in this order:
                               history files: hourly=False). The only backup for indexes
 
 A bar from 1 or 2 is used only when it makes sense (valid()), and is put on Yahoo's dividend-adjusted footing. A day without a
-trade (volume 0) is right when Tradier has none either. What nobody has is an error: shown by the app, never silent. Futures and
-foreign indexes (another calendar) are not checked for days.
+trade (volume 0) is right when Tradier has none either. What nobody has is an error: shown by the app, never silent. The foreign
+indexes of FOREIGN are checked against their own exchange's days; futures, the dollar index, currencies and coins against NYSE's
+(they trade on all of those). Other foreign symbols (0700.HK, ^AXJO; ^STOXX50E, on no exchange's calendar at Yahoo) are not checked.
 
 It needs pandas and yfinance; exchange_calendars for the sessions (without it weekdays, and then a day nobody has counts as a
 holiday). Exceptions are reported by type only: their text can hold a key.
@@ -48,6 +49,7 @@ NY = ZoneInfo("America/New_York")
 FIELDS = ("Open", "High", "Low", "Close", "Volume")
 PRICES = FIELDS[:4]
 US_INDEXES = {"^VIX", "^VIX3M", "^VVIX", "^VXN", "^SPX", "^GSPC", "^NDX", "^IXIC", "^DJI", "^RUT", "^SOX", "^NYA", "^OEX", "^MID", "^XAU", "^TNX"}
+FOREIGN = {"^NSEI": "XBOM", "^BSESN": "XBOM", "^FTSE": "XLON", "^GDAXI": "XETR", "^FCHI": "XPAR", "^N225": "XTKS", "^HSI": "XHKG"}
 # never asked of Tradier or Finviz, Yahoo has them (owner, 2026-12-23); also every other symbol that starts with ^ or holds an =
 NOT_AT_TRADIER = US_INDEXES | {"^NSEI", "^BSESN", "^FTSE", "^GDAXI", "^FCHI", "^STOXX50E", "^N225", "^HSI", "DX-Y.NYB", "GC=F", "SI=F", "HG=F",
                                "CL=F", "NG=F", "ES=F", "NQ=F", "YM=F", "RTY=F", "ZN=F"}
@@ -62,6 +64,7 @@ CLOSE_MAX_DIFF = 0.01        # its official close may be this far from its last 
 KEEP_FREE = 30               # Tradier requests a minute left for portMonitor and the bot
 GIVE_UP = 5                  # failures in a row after which a source is not asked again in this run
 FINVIZ_MAX = 600             # tickers asked of Finviz a run
+HOURLY_DAYS = 725            # how far back Yahoo keeps hourly bars
 SLACK = 0.005                # the open / close may lie this far outside the day's high / low (the auctions)
 SUSPECT = 0.1                # a volume under this share of (or over 1/this times) the days around it needs a second source
 EX_DIFF = 0.001              # Tradier's close may differ this much from Finviz's on the day before a dividend (it is often low by the dividend)
@@ -124,8 +127,8 @@ def _who(ts: list[str], most: int = 8) -> str:
 
 
 def kind(ticker: str) -> str | None:
-    """"stock" (an ETF too), "index" (NYSE days, no volume), or None: another calendar (GC=F, ^NSEI, DX-Y.NYB), not checked."""
-    if ticker in US_INDEXES:
+    """"stock" (an ETF too), "index" (Yahoo only, volume not checked; futures, currencies and coins too), or None: not checked."""
+    if ticker in US_INDEXES or ticker in FOREIGN or ticker == "DX-Y.NYB" or re.search(r"=[FX]$|-USD$", ticker):
         return "index"
     return "stock" if re.fullmatch(r"[A-Z0-9]{1,6}(-[A-Z]{1,2})?", ticker) else None
 
@@ -134,15 +137,15 @@ def ny_today() -> date:
     return datetime.now(NY).date()
 
 
-def sessions(first: date, last: date) -> tuple[list[date], bool]:
-    """(NYSE sessions from first to last, whether they are the exchange's own); weekdays without exchange_calendars."""
+def sessions(first: date, last: date, exchange: str = "XNYS") -> tuple[list[date], bool]:
+    """(the exchange's sessions from first to last, whether they are its own); weekdays without exchange_calendars."""
     if last < first:
         return [], True
     try:
         import exchange_calendars as xc
-        cal = xc.get_calendar("XNYS")
+        cal = xc.get_calendar(exchange)
         if first < cal.first_session.date():                    # its default starts 20 years back
-            cal = xc.get_calendar("XNYS", start=(first - timedelta(days=10)).isoformat())
+            cal = xc.get_calendar(exchange, start=(first - timedelta(days=10)).isoformat())
         return [d.date() for d in cal.sessions_in_range(first.isoformat(), last.isoformat())], True
     except Exception:  # noqa: BLE001
         return [d.date() for d in pd.bdate_range(first, last)], False
@@ -395,9 +398,22 @@ def finviz_bars(asks: dict[str, list[date]], key: str | None, get=None, say=None
     return _ask_all(dict(list(asks.items())[:FINVIZ_MAX]), one, 2, say)
 
 
+def _own_days(ticker: str, index) -> list[date]:
+    """The trading day of each hourly bar: the exchange's date (a download of many tickers is in UTC). A future's and the dollar
+    index's day starts at 6 PM New York the evening before."""
+    i = pd.DatetimeIndex(index)
+    if i.tz is None or ticker.endswith(("=X", "-USD")):
+        return list(i.date)
+    if ticker in FOREIGN:
+        import exchange_calendars as xc
+        return list(i.tz_convert(xc.get_calendar(FOREIGN[ticker]).tz).date)
+    i = i.tz_convert(NY)
+    return list((i.tz_localize(None) + pd.Timedelta(hours=6)).date if ticker.endswith("=F") or ticker == "DX-Y.NYB" else i.date)
+
+
 def hourly_bars(asks: dict[str, list[date]], download=None) -> dict[str, dict]:
     """The days made from Yahoo's hourly bars (it keeps about two years of them)."""
-    oldest = ny_today() - timedelta(days=725)
+    oldest = ny_today() - timedelta(days=HOURLY_DAYS)
     asks = {t: ds for t, days in asks.items() if (ds := [d for d in days if d > oldest])}
     if not asks:
         return {}
@@ -407,7 +423,7 @@ def hourly_bars(asks: dict[str, list[date]], download=None) -> dict[str, dict]:
     names, days = list(asks), sorted({d for ds in asks.values() for d in ds})
     out = {}
     try:
-        raw = download(names, interval="1h", start=days[0].isoformat(), end=(days[-1] + timedelta(days=1)).isoformat(), group_by="ticker",
+        raw = download(names, interval="1h", start=(days[0] - timedelta(days=1)).isoformat(), end=(days[-1] + timedelta(days=1)).isoformat(), group_by="ticker",
                        auto_adjust=False, progress=False, threads=True)
     except Exception:  # noqa: BLE001
         return {}
@@ -415,9 +431,9 @@ def hourly_bars(asks: dict[str, list[date]], download=None) -> dict[str, dict]:
         try:
             h = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
             h = h.dropna(subset=["Open", "High", "Low", "Close"])
-        except KeyError:
+            on = pd.Series(_own_days(t, h.index), index=h.index, dtype=object)
+        except Exception:  # noqa: BLE001
             continue
-        on = pd.DatetimeIndex(h.index).date
         out[t] = {}
         for d in asks[t]:
             b = h[on == d]
@@ -530,8 +546,11 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
         return {}, rep
     firsts = {t: pd.Timestamp(bars[t].index[0]).date() for t in names}
     rep.first = min(firsts.values())
-    days, exact = sessions(rep.first, through)
-    need = {t: got for t in names if (got := lacking(bars[t], days, kind(t) == "stock"))}
+    calendar = {c: sessions(rep.first, through, c) for c in {FOREIGN.get(t, "XNYS") for t in names}}
+    days_of = {t: calendar[FOREIGN.get(t, "XNYS")][0] for t in names}
+    for t in set(names) & set(FOREIGN):                           # as far back as hourly bars go; Yahoo leaves out India's Saturday sessions
+        days_of[t] = [d for d in days_of[t] if d.weekday() < 5 and d > ny_today() - timedelta(days=HOURLY_DAYS)]
+    need = {t: got for t in names if (got := lacking(bars[t], days_of[t], kind(t) == "stock"))}
     if start and first_trade:
         late = [t for t in names if kind(t) == "stock" and (firsts[t] - start).days > 10]
         _load(path)
@@ -550,6 +569,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
         rows, factor = _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close)
     out: dict[str, dict] = {}
     for t, ds in need.items():
+        exact = calendar[FOREIGN.get(t, "XNYS")][1]
         for d, why in ds.items():
             row = rows.get((t, d))
             if row and row["src"] != "no trades":
@@ -564,7 +584,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
                     rep.errors.setdefault(t, []).append(d)
     _closed_market(rep)
     for t, ds in list(rep.errors.items()):                        # delisted or halted: one line, not one a day
-        after = [d for d in days if d > _last_bar(bars[t], through)]
+        after = [d for d in days_of[t] if d > _last_bar(bars[t], through)]
         if len(after) >= 3 and set(after) <= set(ds):
             rep.short[t] = f"no prices from any source since {_last_bar(bars[t], through):%m/%d/%Y} (delisted, renamed or halted?)"
             rep.errors[t] = [d for d in ds if d not in after]
