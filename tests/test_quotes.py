@@ -173,8 +173,9 @@ def test_tradiers_daily_bar_when_its_quote_is_cleared_and_yahoo_lacks_the_day(mo
     df = quotes.today_candle("LYNX", _daily().iloc[:-1], NOW)
     assert df.index[-1] == pd.Timestamp("2026-12-21") and df.iloc[-1].to_dict() == row and len(asked) == 1
     quotes.today_candle("LYNX", _daily().iloc[:-1], NOW.replace(hour=11))            # not during the session
-    quotes.today_candle("LYNX", _daily(blank=False), NOW)                            # Yahoo has the day
     assert len(asked) == 1
+    df = quotes.today_candle("LYNX", _daily(blank=False), NOW)                       # before Yahoo's own row: its volume is low that evening
+    assert df["Volume"].iloc[-1] == 1.6e6 and len(asked) == 2 and df.index.is_unique
 
 
 def test_after_the_close_finviz_comes_before_yahoo(monkeypatch):

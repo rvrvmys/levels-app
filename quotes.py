@@ -6,11 +6,10 @@ Close yet, and the history used to drop that row, so the chart ended at yesterda
 
 1. Tradier's real-time quote (TRADIER_TOKEN in Streamlit secrets or the environment), when it is dated today: the
    day's open / high / low / last / volume.
-2. Else, after the close, Finviz's numbers (FINVIZ_AUTH), as in every other job (owner, 2026-12-23: Tradier, Finviz, Yahoo).
-3. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
+2. Else, after the close, Tradier's daily bar (in the evening its quote has only the last price left; owner, 2026-12-23).
+3. Else, after the close, Finviz's numbers (FINVIZ_AUTH), as in every other job (owner, 2026-12-23: Tradier, Finviz, Yahoo).
+4. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
    Yahoo's own last price (stdist uses Tradier's last price here; Yahoo's is the same official close).
-4. Else, once the session is over, Tradier's daily bar (late in the evening Tradier's quote has no open / high / low any more, and
-   Yahoo can lack the day; owner, 2026-12-23).
 
 after_hours() is only for the AH line: no candle, zone or average uses it.
 
@@ -137,7 +136,12 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
     df = daily.copy()
     last_day = df.index[-1].date() if len(df) else None
     q = tradier_quote(ticker, session) if now.weekday() < 5 else None
-    if not q and now.weekday() < 5:                     # (before Yahoo's whole candle too: its volume is low the same evening)
+    over = not q and bool(pricefeed.sessions(session, session)[0]) and now > session_close(session)
+    bar = tradier_day(ticker, session) if over else None      # in the evening Tradier's quote is cleared, its daily bar is not
+    if bar:
+        df.loc[pd.Timestamp(session)] = pd.Series(bar)
+        return df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
+    if over:                                            # (before Yahoo's whole candle too: its volume is low the same evening)
         q = finviz_day(ticker, session, now, df)
     if q:
         row = {"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["price"],
@@ -150,11 +154,6 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
             df.loc[i, "Close"] = price
             df.loc[i, "High"] = max(float(df.loc[i, "High"]), price)
             df.loc[i, "Low"] = min(float(df.loc[i, "Low"]), price)
-    whole_day = len(df) and df.index[-1].date() == session and not pd.isna(df["Close"].iloc[-1])
-    if not q and not whole_day and pricefeed.sessions(session, session)[0] and now > session_close(session):
-        row = tradier_day(ticker, session)
-        if row:
-            df.loc[pd.Timestamp(session)] = pd.Series(row)
     return df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
 
 

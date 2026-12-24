@@ -13,7 +13,7 @@ For the ticker typed, the page draws interactive daily (18 months) and weekly (3
 the bars the chart shows (daily: the last 18 months, weekly: the last 3 years). The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
 where it has 50 weeks); daily downloads 2.5 years, only so that the SMA 200 is there from the first candle shown.
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit
-app Settings -> Secrets), else after the close Finviz's numbers (`FINVIZ_AUTH`), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
+app Settings -> Secrets), else after the close Tradier's daily bar, else Finviz's numbers (`FINVIZ_AUTH`), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
 (`FINNHUB_API_KEY`) or Yahoo's last price (`quotes.py`). History is
 Yahoo's, dividend-adjusted, kept 15 minutes; the quote is asked again on every Show (20 seconds). The weekly chart's newest bar is rebuilt from that week's days.
 Every NYSE day from the first bar to yesterday is checked (owner, 2026-12-23: Yahoo lost 12/22 for every ticker, and the change was
