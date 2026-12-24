@@ -165,7 +165,7 @@ def test_after_hours_is_the_last_trade_after_the_close(monkeypatch):
 
 
 def test_tradiers_daily_bar_when_its_quote_is_cleared_and_yahoo_lacks_the_day(monkeypatch):
-    monkeypatch.setattr(quotes, "_secret", lambda n: "t")
+    monkeypatch.setattr(quotes, "_secret", lambda n: "t" if n == "TRADIER_TOKEN" else None)
     monkeypatch.setattr(quotes, "tradier_quote", lambda t, s: None)
     row = {"Open": 15.2, "High": 17.6, "Low": 15.0, "Close": 17.5, "Volume": 1.6e6}
     asked = []
