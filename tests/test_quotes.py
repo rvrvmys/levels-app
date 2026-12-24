@@ -175,3 +175,24 @@ def test_tradiers_daily_bar_when_its_quote_is_cleared_and_yahoo_lacks_the_day(mo
     quotes.today_candle("LYNX", _daily().iloc[:-1], NOW.replace(hour=11))            # not during the session
     quotes.today_candle("LYNX", _daily(blank=False), NOW)                            # Yahoo has the day
     assert len(asked) == 1
+
+
+def test_after_the_close_finviz_comes_before_yahoo(monkeypatch):
+    """Owner, 2026-12-23: Tradier, Finviz, Yahoo in every job; Finviz's numbers have no date, so only after the close."""
+    monkeypatch.setattr(quotes, "_secret", lambda n: "k" if n == "FINVIZ_AUTH" else None)
+    monkeypatch.setattr(quotes, "tradier_quote", lambda *a: None)
+    monkeypatch.setattr(quotes, "yahoo_price", lambda t: 17.0)
+    asked = []
+    fv = {"open": 17.0, "high": 18.0, "low": 16.0, "close": 17.6, "volume": 5e6}
+    monkeypatch.setattr(pricefeed, "finviz_quotes", lambda names, key, get=None: asked.append(names) or {"LYNX": dict(fv)})
+    df = quotes.today_candle("LYNX", _daily(), NOW)
+    assert df["Close"].iloc[-1] == 17.6 and df["Volume"].iloc[-1] == 5e6 and df.index[-1].date() == NOW.date()
+    quotes.today_candle("LYNX", _daily(), NOW.replace(hour=11))
+    assert len(asked) == 1
+    old = _daily()[lambda d: d.index < pd.Timestamp(NOW.date())].iloc[-1]
+    whole = dict(fv)
+    fv.update({k: float(old[k.title()]) for k in ("open", "high", "low", "close")})      # the day before's four prices again: no trade today
+    assert quotes.finviz_day("LYNX", NOW.date(), NOW, _daily()) is None
+    fv.update(whole)
+    fv["volume"] = None                                                 # no trade today: an older day's numbers
+    assert quotes.today_candle("LYNX", _daily(), NOW)["Close"].iloc[-1] == 17.0

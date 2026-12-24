@@ -4,7 +4,7 @@ so a fix reaches stdist, portMonitor, market health, updateHistData and the leve
 THE SAME FILE, byte for byte, is in AutoTasks (common/), levels-app, IndexStrats (AlgoOnETF/) and portMonitor. Change it in AutoTasks,
 then run "python -m common.sync_pricefeed" there; each repo's tests fail when a copy differs from the one beside it.
 
-QUOTES  tradier_quotes() / finviz_quotes() / finnhub_quote() / yahoo_quote(): one reading of each source's answer. Tradier's official
+QUOTES  tradier_quotes() / finviz_day() (today's bar after the close, second after Tradier in every app) / finviz_quotes() / finnhub_quote() / yahoo_quote(): one reading of each source's answer. Tradier's official
 "close" counts once the session is over; from midnight New York its quote has no high / low and its volume is the next day's; BRK-B is
 BRK/B there. NOT_AT_TRADIER: indexes and futures go straight to Yahoo.
 
@@ -73,6 +73,7 @@ BATCH = 100                  # symbols in one Tradier quotes request
 CLOSE_MAX_DIFF = 0.01        # its official close may be this far from its last trade
 KEEP_FREE = 30               # Tradier requests a minute left for portMonitor and the bot
 GIVE_UP = 5                  # failures in a row after which a source is not asked again in this run
+FINVIZ_BATCH = 200              # tickers in one request for today's numbers (the address stays short)
 FINVIZ_MAX = 600             # tickers asked of Finviz a run
 HOURLY_DAYS = 725            # how far back Yahoo keeps hourly bars
 SLACK = 0.005                # the open / close may lie this far outside the day's high / low (the auctions)
@@ -302,6 +303,46 @@ def finviz_quotes(names: list[str], key: str, get=None) -> dict[str, dict]:
                    if (v := _positive(row.get(name)))}
             if got:
                 out[row["ticker"].upper()] = got
+    return out
+
+
+def session_close(day: date) -> datetime:
+    """When the NYSE closes that day, New York time (1 PM on a half day; 4 PM when the calendar can't say)."""
+    try:
+        import exchange_calendars as xc
+        return xc.get_calendar("XNYS").session_close(day.isoformat()).tz_convert(NY).to_pydatetime()
+    except Exception:  # noqa: BLE001
+        return datetime(day.year, day.month, day.day, 16, tzinfo=NY)
+
+
+def finviz_counts(session: date, now: datetime | None = None) -> bool:
+    """Whether Finviz's undated numbers are that session's: from its close until 4 AM New York of the next session (premarket)."""
+    now = now or datetime.now(NY)
+    coming = sessions(session + timedelta(days=1), session + timedelta(days=10))[0]
+    after = coming[0] if coming else session + timedelta(days=1)
+    return session_close(session) <= now < datetime(after.year, after.month, after.day, 4, tzinfo=NY)
+
+
+def finviz_day(names: list[str], session: date, key: str | None, now: datetime | None = None, get=None, failed=None,
+               before: dict[str, pd.DataFrame] | None = None) -> dict[str, dict]:
+    """The session's bar from Finviz after the close, for every app: the source right after Tradier (owner, 2026-12-23: Tradier, Finviz,
+    Yahoo). {ticker: open, high, low, close, volume}, only whole bars whose open and close lie in the day's range; {} without a key or
+    outside finviz_counts. FINVIZ_BATCH tickers a request; the first that fails ends it (failed(exception); its text holds the key).
+    before: bars up to the day before (Yahoo's names); the same four prices again are still that day's (no trade since): left out."""
+    names, out = [t for t in names if tradier_symbol(t)], {}
+    if not key or not names or not finviz_counts(session, now):
+        return out
+    for i in range(0, len(names), FINVIZ_BATCH):
+        try:
+            got = finviz_quotes(names[i:i + FINVIZ_BATCH], key, get)
+        except Exception as exc:  # noqa: BLE001
+            if failed:
+                failed(exc)
+            break
+        out.update({t: q for t, q in got.items() if valid({k.title(): v for k, v in q.items()}, None) is None})
+    for t, df in (before or {}).items():
+        if t in out and len(df) and all(round(out[t][k.lower()], 2) == round(float(df[k].iloc[-1]), 2) for k in FIELDS[:4]):
+            del out[t]
     return out
 
 

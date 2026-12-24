@@ -6,9 +6,10 @@ Close yet, and the history used to drop that row, so the chart ended at yesterda
 
 1. Tradier's real-time quote (TRADIER_TOKEN in Streamlit secrets or the environment), when it is dated today: the
    day's open / high / low / last / volume.
-2. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
+2. Else, after the close, Finviz's numbers (FINVIZ_AUTH), as in every other job (owner, 2026-12-23: Tradier, Finviz, Yahoo).
+3. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
    Yahoo's own last price (stdist uses Tradier's last price here; Yahoo's is the same official close).
-3. Else, once the session is over, Tradier's daily bar (late in the evening Tradier's quote has no open / high / low any more, and
+4. Else, once the session is over, Tradier's daily bar (late in the evening Tradier's quote has no open / high / low any more, and
    Yahoo can lack the day; owner, 2026-12-23).
 
 after_hours() is only for the AH line: no candle, zone or average uses it.
@@ -53,13 +54,18 @@ def tradier_quote(ticker: str, session) -> dict | None:
     return q if q and q["day"] == session and q["opened"] and q["open"] and q["price"] else None
 
 
-def session_close(day) -> datetime:
-    """When the NYSE closes that day (1 PM on a half day)."""
-    try:
-        import exchange_calendars as xc
-        return xc.get_calendar("XNYS").session_close(day.isoformat()).tz_convert(NY).to_pydatetime()
-    except Exception:
-        return datetime(day.year, day.month, day.day, 16, tzinfo=NY)
+def finviz_day(ticker: str, session, now: datetime, daily: pd.DataFrame) -> dict | None:
+    """tradier_quote's candle from Finviz after the close (pricefeed.finviz_day, the same code as every app's); None without one."""
+    if not pricefeed.sessions(session, session)[0]:
+        return None
+    q = pricefeed.finviz_day([ticker], session, _secret("FINVIZ_AUTH"), now,
+                             before={ticker.upper(): daily[daily.index < pd.Timestamp(session)]}).get(ticker.upper())
+    if not q:
+        return None
+    return {"open": q["open"], "high": max(q["high"], q["close"]), "low": min(q["low"], q["close"]), "price": q["close"], "volume": q["volume"]}
+
+
+session_close = pricefeed.session_close
 
 
 def after_hours(ticker: str, now: datetime | None = None) -> dict | None:
@@ -131,6 +137,8 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
     df = daily.copy()
     last_day = df.index[-1].date() if len(df) else None
     q = tradier_quote(ticker, session) if now.weekday() < 5 else None
+    if not q and now.weekday() < 5:                     # (before Yahoo's whole candle too: its volume is low the same evening)
+        q = finviz_day(ticker, session, now, df)
     if q:
         row = {"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["price"],
                "Volume": q["volume"] or (float(df["Volume"].iloc[-1]) if last_day == session else 0.0)}
