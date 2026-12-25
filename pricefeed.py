@@ -27,6 +27,11 @@ trade (volume 0) is right when Tradier has none either. What nobody has is an er
 indexes of FOREIGN are checked against their own exchange's days; futures, the dollar index, currencies and coins against NYSE's
 (they trade on all of those). Other foreign symbols (0700.HK, ^AXJO; ^STOXX50E, on no exchange's calendar at Yahoo) are not checked.
 
+MISSING DIVIDENDS  missing_dividends(), part of repair(history=True). Yahoo never got EPI's $1.2122 of 12/09/2026: its older prices stayed
+too high, and so did every average (a false "crossed below weekly EMA 9"; owner, 12/25/2026). So Tradier's dividend list (one request
+for 50 tickers, once a day) is compared with the steps in Yahoo's Adj Close; a dividend without one counts when Finviz's history, which is
+dividend-adjusted, has the step. Then the days before it get a lower Adj Close. Not for updateHistData or backtests.
+
 It needs pandas and yfinance; exchange_calendars for the sessions (without it weekdays, and then a day nobody has counts as a
 holiday). Exceptions are reported by type only: their text can hold a key.
 """
@@ -65,6 +70,7 @@ VOLUME_SAME, VOLUME_JUMP = 0.001, 1.25   # a higher volume than the file's is ta
 FOOTING_MAX = 0.03           # the file may be this far from Yahoo's adjusted closes (a dividend it does not have yet); more is a split
 TRADIER_HOST = "https://api.tradier.com"
 TRADIER = TRADIER_HOST + "/v1/markets/history"
+DIVIDENDS = TRADIER_HOST + "/beta/markets/fundamentals/dividends"
 FINVIZ = "https://elite.finviz.com/quote_export.ashx"
 FINVIZ_NOW = "https://elite.finviz.com/export.ashx"
 FINVIZ_COLUMNS = "1,65,67,86,87,88"                      # ticker, price, volume, open, high, low
@@ -81,6 +87,11 @@ SUSPECT = 0.1                # a volume under this share of (or over 1/this time
 EX_DIFF = 0.001              # Tradier's close may differ this much from Finviz's on the day before a dividend (it is often low by the dividend)
 KEEP_BAR_DAYS, KEEP_NONE_DAYS = 7, 90      # how long the file keeps a filled bar (a split would change it) / a day without a trade
 APPROX = "Yahoo's hourly bars"
+PAID_BATCH = 50              # tickers in one request for dividends
+PAID_MIN = 0.001             # a dividend under this share of the price is not looked for
+PAID_NEAR = 4                # Yahoo may have it this many days earlier or later
+PAID_KEEP = 90               # days a "Finviz has no such dividend" is kept; one of the last PAID_NEW days is asked again the next day (Finviz may be late too)
+PAID_NEW = 45
 
 _listed: dict = {}           # {ticker: first trade}, kept in the same file under "_listed"
 _memo: dict = {}             # {(ticker, "YYYY-MM-DD"): {"src", "at", Open..Volume}}; "src": "no trades" has no prices
@@ -88,6 +99,11 @@ _lock = threading.Lock()
 _many = threading.Lock()
 APPROX_KEPT = 900            # seconds until an hourly-bar day is asked of everybody again (stdist asks for a few days at every refresh)
 _approx: dict = {}           # {(ticker, day): when it was made (time.monotonic)}
+_paid: dict = {}             # {(ticker, "ex-date"): {"d": dollars, "ok": Finviz has it too, "at": day asked}}, in the same file under "_paid"
+_paid_list: dict = {}        # {ticker: (day asked, {ex-date: dollars})}: Tradier's list, for this process
+_paid_wait: dict = {}        # {ticker: time.monotonic() before which a source that did not answer is not asked again}
+_paid_why: list = [""]        # why Tradier's list could not be read the last time
+_paying = threading.Lock()
 _newest: dict = {}           # {(ticker, day, today): Tradier's volume} of the history file's newest days
 
 
@@ -103,6 +119,7 @@ class Report:
     short: dict = field(default_factory=dict)        # {ticker: text}: the history starts later than it should
     files: dict = field(default_factory=dict)        # {SPY / QQQ: text}: its .csv file was not used, or ends too early
     wrong: dict = field(default_factory=dict)        # {SPY / QQQ: text}: a price in that file that Yahoo does not have
+    paid: dict = field(default_factory=dict)         # {ticker: text}: a dividend Yahoo lacks
 
     def notes(self) -> list[str]:
         """One line a day and source: "12/22/2026: missing at Yahoo, filled from Tradier for 541 tickers"."""
@@ -110,7 +127,7 @@ class Report:
         for (t, d), src in self.filled.items():
             by.setdefault((d, src), []).append(t)
         return [f"{d:%m/%d/%Y}: missing at Yahoo, filled from {src}{' (approximate volume)' if src == APPROX else ''} for {_who(ts)}"
-                for (d, src), ts in sorted(by.items())] + [f"{t}: {text}" for t, text in sorted(self.files.items())]
+                for (d, src), ts in sorted(by.items())] + [f"{t}: {text}" for t, text in sorted([*self.files.items(), *self.paid.items()])]
 
     def problems(self) -> list[str]:
         """One line a day nobody had, and a line a history that starts too late."""
@@ -125,13 +142,13 @@ class Report:
         """Take in a newer check: its tickers' old findings are replaced."""
         self.tickers = max(self.tickers, other.tickers)
         for mine, new in ((self.lacking, other.lacking), (self.errors, other.errors), (self.short, other.short), (self.files, other.files),
-                          (self.wrong, other.wrong)):
+                          (self.wrong, other.wrong), (self.paid, other.paid)):
             mine.update(new)
         self.filled.update(other.filled)
 
     def forget(self, names) -> None:
-        names = set(names)
-        for d in (self.lacking, self.errors, self.short, self.files, self.wrong):
+        names = {*names, "Dividends"}
+        for d in (self.lacking, self.errors, self.short, self.files, self.wrong, self.paid):
             for t in names & set(d):
                 del d[t]
         for k in [k for k in self.filled if k[0] in names]:
@@ -459,6 +476,130 @@ def finviz_bars(asks: dict[str, list[date]], key: str | None, get=None, say=None
     return _ask_all(dict(list(asks.items())[:FINVIZ_MAX]), one, 2, say)
 
 
+def tradier_dividends(names: list[str], token: str | None, get=None) -> tuple[dict[str, dict[date, float]], str]:
+    """({ticker: {ex-date: dollars a share}} for those Tradier answered about, "" or why a request failed). Two payments of one day are one."""
+    spelled, get, why = {s: t for t in names if (s := tradier_symbol(t))}, get or _get, []
+    if not token or not spelled:
+        return {}, ""
+    asked = sorted(spelled)
+
+    def one(some):
+        try:
+            body = json.loads(get(DIVIDENDS, {"symbols": ",".join(some)}, {"Authorization": f"Bearer {token}", "Accept": "application/json"})[0])
+            out = {}                                             # (one share class of several has the list, the others null)
+            each = lambda v: [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict)]
+            for item in each(body):
+                t = spelled.get(str(item.get("request", "")).upper())
+                if not t:
+                    continue
+                out.setdefault(t, {})
+                for tables in (table for result in each(item.get("results")) for table in each(result.get("tables"))):
+                    for x in each(tables.get("cash_dividends")):
+                        dollars = _positive(x.get("cash_amount"))
+                        if dollars and x.get("ex_date") and str(x.get("currency_i_d") or "USD").upper() == "USD":
+                            d = date.fromisoformat(str(x["ex_date"])[:10])
+                            out[t].setdefault(d, set()).add((str(x.get("dividend_type")), dollars))
+            return {t: {d: sum(v for _, v in pays) for d, pays in by.items()} for t, by in out.items()}      # (a set: a share class listed twice)
+        except Exception as exc:  # noqa: BLE001 - the type only
+            why.append(f"{type(exc).__name__}{f' {exc.code}' if getattr(exc, 'code', None) else ''}")
+            return {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        got = {t: by for part in pool.map(one, [asked[i:i + PAID_BATCH] for i in range(0, len(asked), PAID_BATCH)]) for t, by in part.items()}
+    return got, why[0] if why else ""
+
+
+def _unpaid(df: pd.DataFrame, paid: dict[date, float], through: date) -> dict[date, tuple[float, date, date]]:
+    """{ex-date: (what the days before it have still to be multiplied by, the day before and the day after to compare another source on)} for
+    the dividends Yahoo's Adj Close has no step for, or only a small part of one (the regular dividend without the special one)."""
+    if not paid or "Adj Close" not in df:
+        return {}
+    y = df[(df["Close"] > 0) & (df["Adj Close"] > 0)]
+    i = pd.DatetimeIndex(y.index)
+    y = y.set_axis((i.tz_localize(None) if i.tz is not None else i).normalize())
+    y = y[~y.index.duplicated(keep="last") & (y.index <= pd.Timestamp(through))]
+    factor, near, out = y["Adj Close"] / y["Close"], pd.Timedelta(days=PAID_NEAR), {}
+    for ex, dollars in sorted(paid.items()):
+        x = pd.Timestamp(ex)
+        before, after = y.index[y.index < x], y.index[y.index >= x]
+        if not len(before) or not len(after):
+            continue
+        share = dollars / float(y["Close"][before[-1]])
+        if not PAID_MIN <= share < 0.5:
+            continue
+        early, late = before[before < x - near], after[after >= x + near]
+        a, b = early[-1] if len(early) else before[0], late[0] if len(late) else after[-1]
+        have = float(factor[a] / factor[b])                       # 1: no step
+        if have - (1 - share) > share / 2:
+            out[ex] = ((1 - share) / have, a.date(), b.date())
+    return out
+
+
+def missing_dividends(bars: dict[str, pd.DataFrame], token: str | None, finviz: str | None, through: date, path: Path | None = None,
+                      get=None) -> tuple[dict[str, dict[date, tuple[float, float]]], dict[str, str]]:
+    """({ticker: {ex-date: (dollars, what Adj Close before it is multiplied by)}}, {ticker: text for the page}) for the dividends Tradier lists,
+    Yahoo lacks and Finviz's adjusted history has. Asked again every day, so one Yahoo adds later is not taken off twice."""
+    names = [t for t, df in bars.items() if kind(t) == "stock" and tradier_symbol(t) and "Adj Close" in df]
+    if not token or not names:
+        return {}, {}
+    today, notes = ny_today(), {}
+    waiting = lambda t: _paid_wait.get(t, 0) > time.monotonic()
+    with _paying:
+        _load(path)
+        ask = [t for t in names if _paid_list.get(t, (None,))[0] != today and not waiting(t)]
+        got, why = tradier_dividends(ask, token, get)
+        _paid_list.update({t: (today, by) for t, by in got.items()})
+        _paid_wait.update({t: time.monotonic() + APPROX_KEPT for t in ask if t not in got})
+        if ask:
+            _paid_why[0] = why
+        if _paid_why[0] and any(_paid_list.get(t, (None,))[0] != today for t in names):
+            notes["Dividends"] = f"Tradier's list could not be read ({_paid_why[0]}): not checked for ones Yahoo lacks"
+        lost = {t: found for t in names if t in _paid_list and (found := _unpaid(bars[t], _paid_list[t][1], through))}
+
+        def known(t, ex):
+            v = _paid.get((t, ex.isoformat()))
+            if not v or abs(v["d"] - _paid_list[t][1][ex]) > 1e-6:
+                return None
+            old = (today - date.fromisoformat(v["at"])).days
+            return v if v["ok"] or (old < 1 if (today - ex).days <= PAID_NEW else old <= PAID_KEEP) else None
+        ask = {t: sorted({d for ex, (_, a, b) in found.items() if not known(t, ex) for d in (a, b)}) for t, found in lost.items() if not waiting(t)}
+        ask = {t: days for t, days in ask.items() if days}
+        theirs = finviz_bars(ask, finviz, get)
+        _paid_wait.update({t: time.monotonic() + APPROX_KEPT for t in ask if t not in theirs})
+        for t, by in theirs.items():
+            i = pd.DatetimeIndex(bars[t].index)
+            adjusted = bars[t]["Adj Close"].set_axis((i.tz_localize(None) if i.tz is not None else i).normalize())
+            adjusted = adjusted[~adjusted.index.duplicated(keep="last")]
+            for ex, (left, a, b) in lost[t].items():
+                if a in by and b in by and by[a]["Close"] > 0 and by[b]["Close"] > 0 and not known(t, ex):
+                    step = by[a]["Close"] / by[b]["Close"] * float(adjusted[pd.Timestamp(b)]) / float(adjusted[pd.Timestamp(a)])
+                    _paid[t, ex.isoformat()] = {"d": _paid_list[t][1][ex], "ok": abs(step - left) <= max(0.0005, 0.25 * (1 - left)), "at": today.isoformat()}
+        if theirs:
+            _save(path)
+        out = {}
+        for t, found in lost.items():
+            yes = {ex: (_paid_list[t][1][ex], left) for ex, (left, _, _) in found.items() if (known(t, ex) or {}).get("ok")}
+            open_ = [ex for ex, (left, _, _) in found.items() if not known(t, ex) and left < 0.99]
+            if yes:
+                out[t] = yes
+                notes[t] = "; ".join(f"Yahoo lacks the ${f'{d:.4f}'.rstrip('0').rstrip('.')} dividend of {ex:%m/%d/%Y}" for ex, (d, _) in yes.items()) + \
+                    ": the prices before it are adjusted for it (Tradier's amount, Finviz has it too)"
+            elif open_:
+                notes[t] = f"Yahoo may lack the dividend of {_days(open_)}: Finviz could not be asked, so the prices before it are as Yahoo has them"
+        return out, notes
+
+
+def _lower(df: pd.DataFrame, paid: dict[date, tuple[float, float]]) -> tuple[pd.DataFrame, dict[date, dict]]:
+    """(the bars with the Adj Close of the days before each missing dividend lowered by it, those days' rows)."""
+    i = pd.DatetimeIndex(df.index)
+    days = (i.tz_localize(None) if i.tz is not None else i).normalize()
+    factor = pd.Series(1.0, index=df.index)
+    for ex, (_, left) in paid.items():
+        factor[days < pd.Timestamp(ex)] *= left
+    df = df.assign(**{"Adj Close": df["Adj Close"] * factor})
+    changed = days < pd.Timestamp(max(paid))
+    return df, dict(zip(days[changed].date, df[changed].to_dict("records")))
+
+
 def _own_days(ticker: str, index) -> list[date]:
     """The trading day of each hourly bar: the exchange's date (a download of many tickers is in UTC). A future's and the dollar
     index's day starts at 6 PM New York the evening before."""
@@ -544,6 +685,11 @@ def _load(path: Path | None) -> None:
         try:
             for t, d in got.pop("_listed", {}).items():
                 _listed.setdefault(t, date.fromisoformat(d))
+            for t, by in got.pop("_paid", {}).items():
+                for ex, v in by.items():
+                    if (t, ex) not in _paid or _paid[t, ex]["at"] < v["at"]:
+                        date.fromisoformat(v["at"])
+                        _paid[t, ex] = {"d": float(v["d"]), "ok": bool(v["ok"]), "at": v["at"]}
             for t, days in got.items():
                 for d, row in days.items():
                     date.fromisoformat(row["at"])
@@ -563,6 +709,8 @@ def _save(path: Path | None) -> None:
     _load(path)                                                   # another app may have saved since
     with _lock:
         out = {"_listed": {t: d.isoformat() for t, d in _listed.items()}}
+        for (t, ex), v in _paid.items():
+            out.setdefault("_paid", {}).setdefault(t, {})[ex] = v
         for (t, d), row in _memo.items():
             if row["src"] != APPROX and _fresh(row):              # an approximate bar is asked again: Tradier may have it then
                 out.setdefault(t, {})[d] = row
@@ -701,14 +849,21 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
     through (yesterday, New York) and find the missing ones. Returns ({ticker: {day: row with Adj Close}}, Report): the rows to put in
     (put()). start: the first day asked for; with first_trade (yahoo_first_trade) a history that starts later than both is an
     error, and a few days missing right at the start are looked for like any other. fill=False only checks. path: the file of filled bars. history: SPY's and QQQ's finished days from HISTORY_FILES (rows for all
-    of them are returned); file_token: reads those files from GitHub where there is no IndexStrats folder."""
+    of them are returned), and the dividends Yahoo lacks for any ticker (missing_dividends(): then the rows of all days before one are returned);
+    file_token: reads those files from GitHub where there is no IndexStrats folder."""
     through = through or ny_today() - timedelta(days=1)
     ours = [t for t in bars if history and fill and t in HISTORY_FILES]
     names = [t for t, df in bars.items() if kind(t) and df is not None and (len(df) or t in ours)]
     rep = Report(tickers=len(names), last=through)
     if not names:
         return {}, rep
-    book = {}
+    book, moved = {}, {}
+    if history and fill:
+        lost, rep.paid = missing_dividends({t: bars[t] for t in names}, token, finviz, through, path, get)
+        for t, paid in lost.items():
+            df, moved[t] = _lower(bars[t], paid)
+            bars = {**bars, t: df}
+    whole = lambda out: {t: {**moved.get(t, {}), **book.get(t, {}), **out.get(t, {})} for t in {**moved, **book, **out}}
     for t in [t for t in ours if t in names]:
         rows, text, wrong = _from_file(t, bars[t], start, through, token, file_token, get, lambda t=t: dividends(t))
         if text:
@@ -744,7 +899,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
                 edge |= {(t, d) for d in ds}
                 need[t] = {**dict.fromkeys(ds, "missing"), **need.get(t, {})}
     if not need:
-        return book, rep
+        return whole({}), rep
     rep.lacking = {t: [d for d, why in ds.items() if why == "missing"] for t, ds in need.items()}
     rep.lacking = {t: ds for t, ds in rep.lacking.items() if ds}
     if not fill:
@@ -778,7 +933,7 @@ def repair(bars: dict[str, pd.DataFrame], *, token: str | None = None, finviz: s
             rep.errors[t] = [d for d in ds if d not in after]
             if not rep.errors[t]:
                 del rep.errors[t]
-    return {**out, **{t: {**rows, **out.get(t, {})} for t, rows in book.items()}}, rep
+    return whole(out), rep
 
 
 def _find(bars, need, through, token, finviz, path, hourly, log, get, download, dividends, last_close) -> tuple[dict, dict, bool]:
@@ -953,7 +1108,8 @@ def put(df: pd.DataFrame, rows: dict[date, dict]) -> pd.DataFrame:
 def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame, ticker: str = "") -> pd.DataFrame:
     """Yahoo's weekly bars (dated Monday) with the newest one made from its days (it has today's candle then, also on a week's
     first day), and every earlier one that is not there, whose volume lacks a day, or that has no volume to tell by (an index). SPY and
-    QQQ: every week the days cover, for the history files' volumes."""
+    QQQ: every week the days cover, for the history files' volumes. Where the days are on another dividend footing (a dividend Yahoo lacks), the
+    weeks get theirs, those before the first day too."""
     if weekly.empty or daily.empty:
         return weekly
     monday = daily.index.normalize() - pd.to_timedelta(daily.index.weekday, unit="D")
@@ -967,6 +1123,15 @@ def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame, ticker: str = "") 
     use = ~(volume * 1.02 >= made["Volume"]) | ~(made["Volume"] > 0)      # also where Yahoo has no such week
     if ticker in HISTORY_FILES:
         use[:] = True
+    ratio = (made[["Open", "High", "Low", "Close"]] / weekly.groupby(at).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"})
+             .reindex(made.index)).iloc[:-1]
+    same = (ratio.div(ratio["Close"], axis=0) - 1).abs().le(PAID_MIN).sum(axis=1) >= 3      # the whole bar is off, not one bad price
+    off = ratio.index[same & ((ratio["Close"] - 1).abs() > PAID_MIN)]
+    if len(off):                                                  # a dividend lowers every week before it, and part of its own week
+        use |= made.index <= off[-1] + pd.Timedelta(days=7)
+        old = weekly.index < made.index[0]
+        weekly = weekly.astype({c: float for c in PRICES})
+        weekly.loc[old, list(PRICES)] *= float(ratio["Close"][off[0]])
     use &= made.index >= at[0]
     if len(use):
         use.iloc[-1] = True
