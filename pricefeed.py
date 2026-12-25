@@ -29,8 +29,9 @@ indexes of FOREIGN are checked against their own exchange's days; futures, the d
 
 MISSING DIVIDENDS  missing_dividends(), part of repair(history=True). Yahoo never got EPI's $1.2122 of 12/09/2026: its older prices stayed
 too high, and so did every average (a false "crossed below weekly EMA 9"; owner, 12/25/2026). So Tradier's dividend list (one request
-for 50 tickers, once a day) is compared with the steps in Yahoo's Adj Close; a dividend without one counts when Finviz's history, which is
-dividend-adjusted, has the step. Then the days before it get a lower Adj Close. Not for updateHistData or backtests.
+for 50 tickers, once a day) is compared with the steps in Yahoo's Adj Close. One without a step counts when it is like the ones the ticker
+pays regularly and fits a gap in their dates (_regular()), else when Finviz's history has the step: Finviz lowers older prices for special
+dividends only, not for regular ones (measured 12/25/2026). Then the days before it get a lower Adj Close. Not for updateHistData or backtests.
 
 It needs pandas and yfinance; exchange_calendars for the sessions (without it weekdays, and then a day nobody has counts as a
 holiday). Exceptions are reported by type only: their text can hold a key.
@@ -534,10 +535,26 @@ def _unpaid(df: pd.DataFrame, paid: dict[date, float], through: date) -> dict[da
     return out
 
 
+def _regular(df: pd.DataFrame, ex: date, dollars: float, through: date) -> bool:
+    """Is this dividend like the ones around it in Yahoo's Adj Close: a similar amount, and at a time where one is due but not there?"""
+    y = df[(df["Close"] > 0) & (df["Adj Close"] > 0)]
+    i = pd.DatetimeIndex(y.index)
+    y = y.set_axis((i.tz_localize(None) if i.tz is not None else i).normalize())
+    y = y[~y.index.duplicated(keep="last") & (y.index <= pd.Timestamp(through))]
+    factor = y["Adj Close"] / y["Close"]
+    theirs = ((1 - factor.shift() / factor) * y["Close"].shift())[factor.shift() / factor < 1 - PAID_MIN / 4]
+    away = pd.Series(abs((theirs.index - pd.Timestamp(ex)).days), index=theirs.index, dtype=float).sort_values(kind="stable").iloc[:4]
+    if len(away) < 3:
+        return False
+    when = away.index.sort_values()
+    apart = float(pd.Series(when).diff().dt.days.min())
+    return 0.6 <= dollars / float(theirs[when].median()) <= 1.7 and away.iloc[0] > max(PAID_NEAR, apart / 2)
+
+
 def missing_dividends(bars: dict[str, pd.DataFrame], token: str | None, finviz: str | None, through: date, path: Path | None = None,
                       get=None) -> tuple[dict[str, dict[date, tuple[float, float]]], dict[str, str]]:
-    """({ticker: {ex-date: (dollars, what Adj Close before it is multiplied by)}}, {ticker: text for the page}) for the dividends Tradier lists,
-    Yahoo lacks and Finviz's adjusted history has. Asked again every day, so one Yahoo adds later is not taken off twice."""
+    """({ticker: {ex-date: (dollars, what Adj Close before it is multiplied by)}}, {ticker: text for the page}) for the dividends Tradier lists
+    and Yahoo lacks: regular ones (_regular()), and others when Finviz's history has them. Asked again every day, so one Yahoo adds later is not taken off twice."""
     names = [t for t, df in bars.items() if kind(t) == "stock" and tradier_symbol(t) and "Adj Close" in df]
     if not token or not names:
         return {}, {}
@@ -554,6 +571,7 @@ def missing_dividends(bars: dict[str, pd.DataFrame], token: str | None, finviz: 
         if _paid_why[0] and any(_paid_list.get(t, (None,))[0] != today for t in names):
             notes["Dividends"] = f"Tradier's list could not be read ({_paid_why[0]}): not checked for ones Yahoo lacks"
         lost = {t: found for t in names if t in _paid_list and (found := _unpaid(bars[t], _paid_list[t][1], through))}
+        usual = {(t, ex) for t, found in lost.items() for ex in found if _regular(bars[t], ex, _paid_list[t][1][ex], through)}
 
         def known(t, ex):
             v = _paid.get((t, ex.isoformat()))
@@ -561,28 +579,30 @@ def missing_dividends(bars: dict[str, pd.DataFrame], token: str | None, finviz: 
                 return None
             old = (today - date.fromisoformat(v["at"])).days
             return v if v["ok"] or (old < 1 if (today - ex).days <= PAID_NEW else old <= PAID_KEEP) else None
-        ask = {t: sorted({d for ex, (_, a, b) in found.items() if not known(t, ex) for d in (a, b)}) for t, found in lost.items() if not waiting(t)}
+        ask = {t: sorted({d for ex, (_, a, b) in found.items() if (t, ex) not in usual and not known(t, ex) for d in (a, b)}) for t, found in lost.items() if not waiting(t)}
         ask = {t: days for t, days in ask.items() if days}
         theirs = finviz_bars(ask, finviz, get)
         _paid_wait.update({t: time.monotonic() + APPROX_KEPT for t in ask if t not in theirs})
         for t, by in theirs.items():
             i = pd.DatetimeIndex(bars[t].index)
-            adjusted = bars[t]["Adj Close"].set_axis((i.tz_localize(None) if i.tz is not None else i).normalize())
-            adjusted = adjusted[~adjusted.index.duplicated(keep="last")]
+            y = bars[t].set_axis((i.tz_localize(None) if i.tz is not None else i).normalize())
+            y = y[~y.index.duplicated(keep="last")]
             for ex, (left, a, b) in lost[t].items():
-                if a in by and b in by and by[a]["Close"] > 0 and by[b]["Close"] > 0 and not known(t, ex):
-                    step = by[a]["Close"] / by[b]["Close"] * float(adjusted[pd.Timestamp(b)]) / float(adjusted[pd.Timestamp(a)])
-                    _paid[t, ex.isoformat()] = {"d": _paid_list[t][1][ex], "ok": abs(step - left) <= max(0.0005, 0.25 * (1 - left)), "at": today.isoformat()}
+                if a in by and b in by and by[a]["Close"] > 0 and by[b]["Close"] > 0 and (t, ex) not in usual and not known(t, ex):
+                    # against Yahoo's adjusted prices, and as traded: a regular dividend of the same days is in Yahoo's, not in Finviz's
+                    steps = [by[a]["Close"] / by[b]["Close"] * float(y[c][pd.Timestamp(b)]) / float(y[c][pd.Timestamp(a)]) for c in ("Adj Close", "Close")]
+                    _paid[t, ex.isoformat()] = {"d": _paid_list[t][1][ex], "ok": min(abs(s - left) for s in steps) <= max(0.0005, 0.25 * (1 - left)), "at": today.isoformat()}
         if theirs:
             _save(path)
         out = {}
         for t, found in lost.items():
-            yes = {ex: (_paid_list[t][1][ex], left) for ex, (left, _, _) in found.items() if (known(t, ex) or {}).get("ok")}
-            open_ = [ex for ex, (left, _, _) in found.items() if not known(t, ex) and left < 0.99]
+            yes = {ex: (_paid_list[t][1][ex], left) for ex, (left, _, _) in found.items() if (t, ex) in usual or (known(t, ex) or {}).get("ok")}
+            open_ = [ex for ex, (left, _, _) in found.items() if (t, ex) not in usual and not known(t, ex) and left < 0.99]
             if yes:
                 out[t] = yes
                 notes[t] = "; ".join(f"Yahoo lacks the ${f'{d:.4f}'.rstrip('0').rstrip('.')} dividend of {ex:%m/%d/%Y}" for ex, (d, _) in yes.items()) + \
-                    ": the prices before it are adjusted for it (Tradier's amount, Finviz has it too)"
+                    ": the prices before it are adjusted for it (Tradier's amount" + \
+                    (", Finviz has it too)" if not any((t, ex) in usual for ex in yes) else ", like its regular ones)" if all((t, ex) in usual for ex in yes) else ")")
             elif open_:
                 notes[t] = f"Yahoo may lack the dividend of {_days(open_)}: Finviz could not be asked, so the prices before it are as Yahoo has them"
         return out, notes
