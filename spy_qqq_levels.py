@@ -2,7 +2,7 @@
 """
 SPY / QQQ support & resistance zone analyzer.
 
-  * Daily chart  -> last 18 months of daily candles
+  * Daily chart  -> last 2 years of daily candles
   * Weekly chart -> last 3 years of weekly candles
   * Zones are found from swing highs/lows (pivots), clustered by price,
     and drawn as light bands:
@@ -35,8 +35,8 @@ from matplotlib.patches import Rectangle
 # --------------------------------------------------------------------------
 TIMEFRAMES = {
     "Daily": {
-        "display_months": 18, # what is shown on the chart (and used for zones)
-        "fetch_period": "2.5y",   # extra history so SMA(200) is valid across the chart
+        "display_months": 24, # what is shown on the chart (and used for zones)
+        "fetch_period": "3y",     # extra history so SMA(200) is valid across the chart, and the weekly bars are made from it (owner, 2026-12-27)
         "interval": "1d",
         "pivot_window": 5,    # bars on each side that must be lower/higher
         "max_zones": 6,
@@ -268,7 +268,7 @@ def prepare(df: pd.DataFrame, cfg) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(
-        description="Daily (18 months) and weekly (3 years) support/resistance zone charts with SMAs")
+        description="Daily (2 years) and weekly (3 years) support/resistance zone charts with SMAs")
     parser.add_argument("tickers", nargs="*", default=["SPY", "QQQ"],
                         help=f"1 to {MAX_TICKERS} ticker symbols (default: SPY QQQ)")
     parser.add_argument("--outdir", default="charts", help="folder for the PNG charts")
@@ -309,7 +309,7 @@ def main():
                    Rectangle((0, 0), 1, 1, color=RESIST_COLOR, alpha=0.6)]
         fig.legend(handles, ["Support zone", "Resistance zone"],
                    loc="upper right", fontsize=9)
-        fig.suptitle(f"{ticker} – Daily (18M) & Weekly (3Y) Key Zones", fontsize=14)
+        fig.suptitle(f"{ticker} – Daily (2Y) & Weekly (3Y) Key Zones", fontsize=14)
         fig.tight_layout(rect=(0, 0, 1, 0.96))
         fig.savefig(os.path.join(args.outdir, f"{ticker}_zones.png"), dpi=130)
 
@@ -334,11 +334,11 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
 
 # Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
 # saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
-FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "2.5y" -> 982 days back, "3y" -> 1165
+FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "3y" -> 1165 days back
 
 
 def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool = False) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)
-    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("2.5y").
+    """The script's fetch_data (dividend-adjusted bars) with start / end dates in place of `period` ("3y").
     keep_blank_close: keep the newest bar when Yahoo has no Close for it yet (just after the close; the app fills it,
     quotes.today_candle)."""
     from datetime import date, timedelta

@@ -1,6 +1,6 @@
 # Supply / demand levels
 
-Enter a ticker, see the daily (18 months) and weekly (3 years) chart with supply / demand, textbook and support / resistance zones.
+Enter a ticker, see the daily (2 years) and weekly (3 years) chart with supply / demand, textbook and support / resistance zones.
 `spy_qqq_levels.py` is the original script, unchanged apart from removing the AutoTasks report block and downloading dividend-adjusted bars (Adj Close / Close, as TradingView with ADJ on) by start / end dates, not `period=` (Yahoo can serve those a session behind; glue block at the end); `app.py` is the page. Tests: `pytest tests`.
 
 Run locally: `pip install -r requirements.txt && streamlit run app.py`
@@ -9,13 +9,14 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 
 ## Zones on the chart (updated 2026-12-20)
 
-For the ticker typed, the page draws interactive daily (18 months) and weekly (3 years; owner, 2026-12-23, were 1 and 2 years) candlestick charts. Zones are found only in
-the bars the chart shows (daily: the last 18 months, weekly: the last 3 years). The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
-where it has 50 weeks); daily downloads 2.5 years, only so that the SMA 200 is there from the first candle shown.
+For the ticker typed, the page draws interactive daily (2 years; owner, 2026-12-27) and weekly (3 years; owner, 2026-12-23) candlestick charts. Zones are found only in
+the bars the chart shows (daily: the last 2 years, weekly: the last 3 years). The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
+where it has 50 weeks); daily downloads 3 years, so that the SMA 200 is there from the first candle shown and
+the weekly bars can be made from the daily ones (owner, 2026-12-27, as stdist: Yahoo's own weekly bar is too high in a week with a dividend; it is used only where days are missing).
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit
 app Settings -> Secrets), else after the close Tradier's daily bar, else Finviz's numbers (`FINVIZ_AUTH`), else Yahoo's bar; just after the close Yahoo's bar has no close yet, so it comes from Finnhub
 (`FINNHUB_API_KEY`) or Yahoo's last price (`quotes.py`). History is
-Yahoo's, dividend-adjusted, kept 15 minutes; the quote is asked again on every Show (20 seconds). The weekly chart's newest bar is rebuilt from that week's days.
+Yahoo's, dividend-adjusted, kept 15 minutes; the quote is asked again on every Show (20 seconds). Every weekly bar is made from its days (`pricefeed.week_from_days`).
 Every NYSE day from the first bar to yesterday is checked (owner, 2026-12-23: Yahoo lost 12/22 for every ticker, and the change was
 measured from 12/21). A day Yahoo lacks is filled for that ticker from Tradier, else Finviz (`FINVIZ_AUTH`, optional), else Yahoo's
 hourly bars; small text over the charts says so, and a day nobody has is a large red error. Indexes go straight to Yahoo; NIFTY and six other foreign indexes are checked against their own exchange's days, futures and currencies against NYSE's.
@@ -60,7 +61,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens with 6 months and the weekly with 1 year
   (owner, 2026-12-23), for every ticker entered. Double-click
-  or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6, 12, 18 months and again, weekly 1, 2, 3 years and
+  or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6, 12, 18, 24 months and again, weekly 1, 2, 3 years and
   again; from any other view (dragged, zoomed, shorter) it goes back to the opening view first. The heading over the chart follows: `Daily (6 months)`, or the first and last
   day shown after a drag or zoom, or `since Nov 19 '26` for a newly listed ticker. The price axis
   re-fits the candles in view. Zooming out never adds empty space: dates stop at the first / last candle; zooming the price

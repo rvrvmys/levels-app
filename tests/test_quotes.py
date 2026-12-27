@@ -81,8 +81,8 @@ def test_a_skipped_friday_also_mends_that_weeks_bar():
     days = pd.DataFrame({"Open": 1.0, "High": 2.0, "Low": 1.0, "Close": 1.5, "Volume": 10.0}, index=pd.bdate_range("2026-12-07", "2026-12-21"))
     wk = pd.DataFrame({"Open": 1.0, "High": 9.0, "Low": 1.0, "Close": 1.4, "Volume": [50.0, 40.0]}, index=pd.to_datetime(["2026-12-07", "2026-12-14"]))
     out = pricefeed.week_from_days(wk, days)
-    assert out["Close"].tolist() == [1.4, 1.5, 1.5] and out["Volume"].tolist() == [50, 50, 10]
-    assert pricefeed.week_from_days(wk.assign(Volume=50.0), days)["Close"].tolist() == [1.4, 1.4, 1.5]       # Yahoo's bar is whole: kept
+    assert out["Close"].tolist() == [1.5, 1.5, 1.5] and out["Volume"].tolist() == [50, 50, 10]
+    assert pricefeed.week_from_days(wk.assign(Volume=60.0), days)["Close"].tolist() == [1.4, 1.4, 1.5]       # the days lack one: Yahoo's bar
 
 
 def _history(factor=1.0):

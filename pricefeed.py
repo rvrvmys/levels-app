@@ -1154,10 +1154,10 @@ def put(df: pd.DataFrame, rows: dict[date, dict]) -> pd.DataFrame:
 
 
 def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame, ticker: str = "") -> pd.DataFrame:
-    """Yahoo's weekly bars (dated Monday) with the newest one made from its days (it has today's candle then, also on a week's
-    first day), and every earlier one that is not there, whose volume lacks a day, or that has no volume to tell by (an index). SPY and
-    QQQ: every week the days cover, for the history files' volumes. Where the days are on another dividend footing (a dividend Yahoo lacks), the
-    weeks get theirs, those before the first day too."""
+    """Weekly bars (dated Monday) made from the days, every week the days cover (owner, 2026-12-27, as stdist): Yahoo's own bar
+    of a week with a dividend in it is adjusted as one, so the days before the ex-date stay too high in it. Yahoo's (`weekly`) only for
+    the weeks before the first day, and where its volume says that the days lack one (never SPY and QQQ: their volumes are the history
+    files'). Where the days are on another dividend footing (a dividend Yahoo lacks), the weeks before the first day get theirs too."""
     if weekly.empty or daily.empty:
         return weekly
     monday = daily.index.normalize() - pd.to_timedelta(daily.index.weekday, unit="D")
@@ -1168,7 +1168,7 @@ def week_from_days(weekly: pd.DataFrame, daily: pd.DataFrame, ticker: str = "") 
         made = made.iloc[1:]                                      # the days start inside that week
     at = weekly.index.normalize() - pd.to_timedelta(weekly.index.weekday, unit="D")
     volume = weekly["Volume"].groupby(at).sum().reindex(made.index)
-    use = ~(volume * 1.02 >= made["Volume"]) | ~(made["Volume"] > 0)      # also where Yahoo has no such week
+    use = ~(volume > made["Volume"] * 1.02) | ~(made["Volume"] > 0)       # also where Yahoo has no such week, or no volume to tell by (an index)
     if ticker in HISTORY_FILES:
         use[:] = True
     ratio = (made[["Open", "High", "Low", "Close"]] / weekly.groupby(at).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"})

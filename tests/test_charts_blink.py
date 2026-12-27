@@ -108,12 +108,12 @@ def test_short_zone_labels_with_full_label_on_hover():
 
 
 def test_double_click_steps():
-    """Daily 6, 12, 18 months, weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the first one."""
-    for weekly, months, x in ((False, (6, 12), pd.date_range("2025-06-24", "2026-12-23", freq="B")),
+    """Daily 6, 12, 18, 24 months (owner, 2026-12-27), weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the first one."""
+    for weekly, months, x in ((False, (6, 12, 18), pd.date_range("2024-12-24", "2026-12-23", freq="B")),
                               (True, (12, 24), pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"))):
         full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
         steps = charts.zoom_steps(x, full, weekly)
-        assert len(steps) == 3 and steps[-1] == full and all(s[1] == full[1] for s in steps)
+        assert len(steps) == len(months) + 1 and steps[-1] == full and all(s[1] == full[1] for s in steps)
         for s, m in zip(steps, months):
             assert 0 <= (s[0] - (x[-1] - pd.DateOffset(months=m))).days <= 7
     x = pd.date_range("2026-04-01", "2026-12-23", freq="B")        # listed 9 months ago: 6 months, then all
@@ -153,13 +153,13 @@ def test_supply_demand_labels_have_their_own_space():
 
 
 def test_the_heading_names_match_the_steps():
-    """"Daily (18 months)" follows the double click (owner, 2026-12-23)."""
+    """"Daily (24 months)" follows the double click (owner, 2026-12-23)."""
     def names(x, weekly):
         steps = charts.zoom_steps(x, [x[0], x[-1]], weekly)
         got = charts.period_names(x, steps, weekly)
         assert len(got) == len(steps)
         return got
-    assert names(pd.date_range("2025-06-24", "2026-12-23", freq="B"), False) == ["6 months", "12 months", "18 months"]
+    assert names(pd.date_range("2024-12-24", "2026-12-23", freq="B"), False) == ["6 months", "12 months", "18 months", "24 months"]
     assert names(pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"), True) == ["1 year", "2 years", "3 years"]
     assert names(pd.date_range("2026-04-01", "2026-12-23", freq="B"), False) == ["6 months", "since Apr 1 '26"]
     assert names(pd.date_range("2026-11-16", "2026-12-21", freq="W-MON"), True) == ["since Nov 16 '26"]

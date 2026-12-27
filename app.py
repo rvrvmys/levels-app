@@ -1,4 +1,4 @@
-"""Streamlit page: enter a ticker, get interactive daily (18 months) and weekly (3 years) candlestick charts with the swing
+"""Streamlit page: enter a ticker, get interactive daily (2 years) and weekly (3 years) candlestick charts with the swing
 support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zones (zone_tools.py) drawn over them."""
 import importlib
 import warnings
@@ -34,7 +34,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
-6, 12 and 18 months on the daily chart and 1, 2 and 3 years on the weekly one. The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
+6, 12, 18 and 24 months on the daily chart and 1, 2 and 3 years on the weekly one. The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
 chart it. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
