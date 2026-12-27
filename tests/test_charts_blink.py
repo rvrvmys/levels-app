@@ -11,7 +11,7 @@ def test_broken_zones_blink_boxes_and_thick_lines():
     idx = pd.bdate_range("2025-01-01", periods=60)
     p = 100 + np.cumsum(np.random.default_rng(1).normal(0, 1, 60))
     df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p + 0.2, "Volume": 1e6}, index=idx)
-    sd = [dict(low=p[-1] - 3, high=p[-1] - 2, x0=idx[10], color=wb.SUPPLY_COLOR, label="a", broken=True, breakout="up"),
+    sd = [dict(low=p[-1] - 2.01, high=p[-1] - 2, x0=idx[10], color=wb.SUPPLY_COLOR, label="a", broken=True, breakout="up"),
           dict(low=p[-1] - 1.99, high=p[-1] - 1.98, x0=idx[10], color=wb.DEMAND_COLOR, label="b", broken=True, breakout="down"),
           dict(low=p[-1] + 5, high=p[-1] + 6, x0=idx[10], color=wb.SUPPLY_COLOR, label="c", broken=False, breakout="")]
     txt = [dict(low=p[-1] + 8, high=p[-1] + 9, x0=idx[5], color=wb.TXT_SUPPLY_COLOR, label="t", breakout="up")]
@@ -19,6 +19,20 @@ def test_broken_zones_blink_boxes_and_thick_lines():
     blink = [s for s in fig.layout.shapes if str(s.line.color).endswith(f",{charts.BLINK_ALPHA})")]
     assert len(blink) == 3 and {s.type for s in blink} == {"rect", "line"}
     assert charts.BLINK_CSS in charts.chart_html(df, "T", [], sd, {}, False, 600, txt_zones=txt)
+
+
+def test_a_tall_zone_close_to_the_next_stays_a_box():
+    """Owner, 2026-12-26 (NVDA weekly): zones that nearly touch are boxes when there is height for one; only a thin one is
+    a thick line. Each label stays at its zone's middle, so two labels never overlap; the top zone's is above its box."""
+    idx = pd.bdate_range("2025-01-01", periods=60)
+    p = np.linspace(100, 200, 60)
+    df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p + 0.2, "Volume": 1e6}, index=idx)
+    z = lambda lo, hi: dict(low=lo, high=hi, x0=idx[10], color=wb.DEMAND_COLOR, label="z", broken=False, breakout="")
+    for weekly in (False, True):
+        fig = charts.build_figure(df, "T", [], [z(110, 119.8), z(120, 130), z(130.2, 130.6), z(131, 140)], {}, weekly, 800)
+        assert [s.type for s in fig.layout.shapes] == ["rect", "rect", "line", "rect"]
+        assert [(s.y0, s.y1) for s in fig.layout.shapes][:2] == [(110, 119.8), (120, 130)]
+        assert [round(a.y, 2) for a in fig.layout.annotations] == [114.9, 125, 130.4, 140]
 
 
 def test_txt_label_moves_over_its_box_when_under_is_taken():

@@ -159,6 +159,7 @@ def _full(label: str) -> dict:
 
 
 LABEL_PX = 15                                 # a zone label's height in pixels (10 px font + padding)
+BOX_MIN_PX = 8                                # a zone close to the next one is still a box when it is this tall with the whole chart shown (owner, 2026-12-26)
 
 
 BLINK_ALPHA = 0.996                          # a zone broken today / this week: its line has this opacity, which app.BLINK_CSS
@@ -236,15 +237,16 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
         dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
         line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
-        if k in crowded:                      # too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
-            mid = (hl["low"] + hl["high"]) / 2
+        mid = (hl["low"] + hl["high"]) / 2
+        tall = hl["high"] - hl["low"] >= label_h * BOX_MIN_PX / LABEL_PX
+        if k in crowded and not tall:         # thin and too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
             fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
                           line=dict(color=line_col, width=4, dash=dash))
             y, anchor = mid, "bottom"
         else:
             fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
                           fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
-            y, anchor = hl["high"], "bottom"
+            y, anchor = mid if k in crowded else hl["high"], "bottom"   # crowded: the label stays at the zone's middle, clear of the next label
         taken.append((y, y + label_h))
         fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
