@@ -334,7 +334,7 @@ def build_zones(df: pd.DataFrame, window: int, max_zones: int):          # noqa:
 
 # Explicit dates (owner, 2026-12-19): Yahoo can serve period="2y" / "3y" queries from a cache a session behind (AutoTasks
 # saw 10/07 closes for 10/08 on 2026-10-09 and moved to dates), so the app asks for start / end dates instead.
-FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 70     # "3y" -> 1165 days back
+FETCH_DAYS_PER_YEAR, FETCH_EXTRA_DAYS = 365, 35     # "3y" -> 1130 days back, as stdist (scan.HISTORY_DAYS): the first weeks decide whether the oldest zones are found (2026-12-27)
 
 
 def fetch_data(ticker: str, period: str, interval: str, keep_blank_close: bool = False) -> pd.DataFrame:     # noqa: F811 (main() and the app call this name)

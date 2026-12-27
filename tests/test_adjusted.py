@@ -68,7 +68,7 @@ def test_fetch_uses_dates_not_period(monkeypatch):
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=T))
     df = lv.fetch_data("SPY", "2y", "1d")
     assert "period" not in seen and seen["interval"] == "1d" and seen["auto_adjust"] is False
-    assert (date.today() - date.fromisoformat(seen["start"])).days == 800
+    assert (date.today() - date.fromisoformat(seen["start"])).days == 765
     assert date.fromisoformat(seen["end"]) > date.today() and len(df) == 3
 
 

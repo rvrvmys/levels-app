@@ -24,3 +24,11 @@ def test_support_resistance_is_the_same_code():
         frames = next(ast.literal_eval(n.value) for n in body if isinstance(n, ast.Assign) and n.targets[0].id == "TIMEFRAMES")
         return [first[k] for k in ("atr", "find_pivots", "build_zones")], {t: (c["pivot_window"], c["max_zones"]) for t, c in frames.items()}
     assert code(HERE / "spy_qqq_levels.py") == code(THERE / "spy_qqq_levels.py")
+
+
+def test_as_many_days_as_stdist():
+    """The bars before the 3 years (for the ATR of the first weeks) decide whether the oldest zones are found (MSTR, 2026-12-27)."""
+    import re
+    import spy_qqq_levels as lv
+    days = int(re.search(r"^HISTORY_DAYS = (\d+)", (THERE.parent / "stdist" / "scan.py").read_text(encoding="utf-8"), re.M).group(1))
+    assert {int(float(c["fetch_period"].rstrip("y")) * lv.FETCH_DAYS_PER_YEAR) + lv.FETCH_EXTRA_DAYS for c in lv.TIMEFRAMES.values()} == {days}
