@@ -268,8 +268,8 @@ def merge_zones(zones: list[dict], a: float, box_atr: float = SD_BOX_ATR, line_a
 
 
 def crowded(sd_zones: list[dict], label_h: float) -> set[int]:
-    """Positions of the supply / demand zones whose label (above the box) would run into the next zone up: the gap to it is
-    less than one label's height (label_h, in price). Charts draw those as a thick line, label right above (owner, 2026-12-18)."""
+    """Positions of the supply / demand zones right under another one: the gap to the next zone up is less than one label's
+    height (label_h, in price). Charts draw such a zone as a thick line only when it is thin too, else as a box (owner, 2026-12-26)."""
     order = sorted(range(len(sd_zones)), key=lambda k: sd_zones[k]["low"])
     return {k for k, nxt in zip(order, order[1:]) if sd_zones[nxt]["low"] - sd_zones[k]["high"] < label_h}
 

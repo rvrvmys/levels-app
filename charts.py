@@ -239,7 +239,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
         mid = (hl["low"] + hl["high"]) / 2
         tall = hl["high"] - hl["low"] >= label_h * BOX_MIN_PX / LABEL_PX
-        if k in crowded and not tall:         # thin and too close to the next zone for its label: a thick line, label right above it (owner, 2026-12-18)
+        if k in crowded and not tall:         # thin and right under the next zone: a thick line (owner, 2026-12-26)
             fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
                           line=dict(color=line_col, width=4, dash=dash))
             y, anchor = mid, "bottom"

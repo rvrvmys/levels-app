@@ -220,8 +220,8 @@ def test_points_label_swing_candles_and_boxes_never_overlap():
         assert all("swing_lows" in z for z in zs)
 
 
-def test_crowded_zones_become_lines():
-    """Owner, 2026-12-18: a zone too close to the next one up for its label is drawn as a thick line, label above it."""
+def test_crowded_zones():
+    """A zone less than a label's height under the next one up; charts draw it as a thick line only when it is thin."""
     zs = [dict(low=10.0, high=11.0), dict(low=11.5, high=12.0), dict(low=20.0, high=21.0)]
     assert wb.crowded(zs, 1.0) == {0}
     assert wb.crowded(zs, 0.2) == set()
