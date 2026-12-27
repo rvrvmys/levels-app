@@ -227,11 +227,11 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor=anchor, showarrow=False,
                            text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
     spots = txt_label_spots(taken, txt_zones, label_h)
-    for tz, (ty, tanchor) in zip(txt_zones, spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
+    for tz, (ty, tanchor) in zip(txt_zones, spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken), or at the period's start: a daily one can be older
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
                       fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
                                                                 dash="dash" if tz.get("breakout") else "dot"))   # dashed: broken
-        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
+        fig.add_annotation(x=max(tz["x0"], seen.index[0]), xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
                            text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     if ah:
         band = (hi - lo) * LABEL_PX * 1.2 / pane       # the label's height in price
@@ -409,7 +409,7 @@ _JS = r"""
     if (i < 0) {
       var a = ts(cur[0]), b = ts(cur[1]), seen = T.filter(function(t){ return t >= a && t <= b; }); if (!seen.length) return;
       var day = function(t){ var d = new Date(t); return d.toLocaleString("en-US", {month: "short", timeZone: "UTC"}) + " " + d.getUTCDate() + " '" + String(d.getUTCFullYear()).slice(2); };
-      name = day(seen[0]) + " to " + day(seen[seen.length - 1]) + ", zones " + (NAMES[SHOWN].indexOf("since") ? "from " : "") + NAMES[SHOWN];   // dragged: the last period's zones stay
+      name = day(seen[0]) + " to " + day(seen[seen.length - 1]) + (HEAD === "Daily" ? ", supply / demand zones " : ", zones ") + (NAMES[SHOWN].indexOf("since") ? "from " : "") + NAMES[SHOWN];   // dragged: the last period's zones stay
     } else if (Math.min(i, ZONES.length - 1) !== SHOWN) Plotly.relayout(gd, zonesOf(i));       // all candles by the toolbar, say
     var text = HEAD + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;     // the text only: the element is Streamlit's

@@ -22,8 +22,8 @@ st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
 ABOUT = """
 <h4>How to read these charts</h4>
 <h5>Zones</h5>
-<p>Found only in the candles of the period shown: double-click for the next period and the zones change with it.
-The 12 months daily and 2 years weekly ones are those of stdist. Only when the price has no support / resistance or no supply / demand zone on one side, and the
+<p><b>Daily:</b> support / resistance and textbook zones come from 12 months of candles, in the 6-month view too; supply / demand zones come from the period shown. <b>Weekly:</b> every zone comes from the period shown.
+Double-click for the next period. stdist has the same: supply / demand from 6 months and 1 year, the others from 12 months and 2 years. Only when the price has no support / resistance or no supply / demand zone on one side, and the
 older candles have one, there is a longer period too, 18 months or 3 years, with the older zones added on that side.</p>
 <p><b>Support / resistance</b> (green / red bands): swing levels where price turned before.</p>
 <p><b>Supply / demand</b> (red box above the last close, black box below it): 3 or more candle wick tips and body edges
@@ -90,7 +90,8 @@ def load(ticker: str) -> dict:
 
 def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR, show: tuple = (True, True, True)):
     """(the chart's candles, [(support / resistance, supply / demand, textbook zones) of each period a double click shows], averages).
-    A period's zones come from its own candles (owner, 2026-12-27), daily 6 and 12 months, weekly 1 and 2 years. The last, 18 months or
+    A period's zones come from its own candles (owner, 2026-12-27), daily 6 and 12 months, weekly 1 and 2 years, except the daily
+    support / resistance and textbook zones: from 12 months in the 6-month view too, as stdist (owner, 2026-12-27, 1:00 PM). The last, 18 months or
     3 years, is there only when the period before has no zone above the price, or none below it, and the older candles have
     one: that period's zones plus the older ones on that side (wb.fill_side, as stdist), each kind by itself; a textbook
     zone alone does not call for it (unless only those are drawn). show: which kinds are drawn."""
@@ -105,6 +106,8 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     starts = [start for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly)]
     since = lambda start: shown[shown.index > start] if start > shown.index[0] else shown      # a step starts the day before its first candle: that day's own candle is not in it
     found = [[find(since(start)) if on else [] for find, on in zip(finds, show)] for start in starts[:2]]
+    if not weekly:
+        found = [[found[-1][0], sd, found[-1][2]] for _, sd, _ in found]
     if len(starts) > 2:
         last = [wb.fill_side(zs, lambda: find(shown), close) if on else [] for zs, find, on in zip(found[1], finds, show)]
         if any(z.get("older") for zs in (last[:2] if any(show[:2]) else last) for z in zs):      # textbook zones often lack a side: alone they do not call for it
@@ -211,7 +214,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
             components.html(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10)
     with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
         for name, (zones, sd_zones, txt) in zip(charts.names_of(shown.index, tf == "Weekly"), periods):
-            st.write(f"**From {name}**" if not name.startswith("since") else f"**{name.capitalize()}**")
+            st.write(f"**{name[0].upper()}{name[1:]}**" + (" (support / resistance and textbook from 12 months)" if name == "6 months" else ""))
             st.write("Support / resistance zones", [z["label"] for z in zones])
             st.write("Supply / demand zones", [b["label"] for b in sd_zones])
             st.write("Textbook zones", [t["label"] for t in txt])

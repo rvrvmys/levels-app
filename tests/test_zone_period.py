@@ -27,7 +27,8 @@ def _raw(c, freq):
 
 
 def test_zones_come_from_the_period_shown():
-    """Owner, 2026-12-27: each period a double click shows has the zones of its own candles: daily 6 and 12 months, weekly 1 and 2 years."""
+    """Owner, 2026-12-27: each period a double click shows has the zones of its own candles: daily 6 and 12 months, weekly 1 and 2 years;
+    the daily support / resistance and textbook ones are those of 12 months in both (1:00 PM)."""
     for tf, freq, n, months in (("Daily", "B", 780, (6, 12)), ("Weekly", "W-MON", 166, (12, 24))):
         cfg = lv.TIMEFRAMES[tf]
         raw = _raw(100 + 12 * np.sin(np.arange(n) / 9) + np.random.default_rng(3).normal(0, 1, n), freq)      # a range: zones on both sides
@@ -38,9 +39,10 @@ def test_zones_come_from_the_period_shown():
         _, everything, _ = _compute()(raw, cfg)
         for m, (zones, sd, txt) in zip(months, everything):
             last = raw[raw.index > raw.index[-1] - pd.DateOffset(months=m)]
-            assert zones and EDGES(zones) == EDGES(lv.build_zones(last, cfg["pivot_window"], cfg["max_zones"]))
-            assert EDGES(sd) == EDGES(wb.supply_demand_zones(raw, cfg["pivot_window"], len(last))) and EDGES(txt) == EDGES(wb.txtbook_zones(raw, len(last), keep_broken=True))
-            assert all(z["x0"] >= last.index[0] for z in zones + sd + txt)
+            levels = raw[raw.index > raw.index[-1] - pd.DateOffset(months=12)] if tf == "Daily" else last
+            assert zones and EDGES(zones) == EDGES(lv.build_zones(levels, cfg["pivot_window"], cfg["max_zones"]))
+            assert EDGES(sd) == EDGES(wb.supply_demand_zones(raw, cfg["pivot_window"], len(last))) and EDGES(txt) == EDGES(wb.txtbook_zones(raw, len(levels), keep_broken=True))
+            assert all(z["x0"] >= last.index[0] for z in sd) and all(z["x0"] >= levels.index[0] for z in zones + txt)
 
 
 def test_the_longest_period_only_when_a_side_has_no_zone():
@@ -55,6 +57,8 @@ def test_the_longest_period_only_when_a_side_has_no_zone():
         old = [z for z in periods[2][0] if z.get("older")]
         assert old and all(z["high"] < 85 and "before the last" in z["label"] for z in old)
         assert EDGES(periods[2][0])[:len(periods[1][0])] == EDGES(periods[1][0]) and not any(z["low"] < 80 for z in periods[1][0])
+        assert not any(z.get("older") for p in periods[:2] for z in p[0])           # the older ones only in the third view
+        assert (EDGES(periods[0][0]) == EDGES(periods[1][0])) == (tf == "Daily")
         assert _compute()(_raw(c, freq), cfg, show=(False, False, False))[1] == [([], [], [])] * 2         # nothing drawn: nothing needed
 
 
@@ -78,3 +82,12 @@ def test_a_period_starts_after_its_date():
         wb.supply_demand_zones = real
     assert seen[:2] == [int((raw.index > raw.index[-1] - pd.DateOffset(months=m)).sum()) for m in (6, 12)]
     assert shown.index[0] > pd.Timestamp("2025-12-24") or len(seen) == 3
+
+
+def test_a_textbook_label_stays_in_view_when_its_zone_is_older_than_the_period():
+    """The daily textbook zones of 12 months are drawn in the 6-month view too: a label at the zone's own start would be off the chart."""
+    raw = _raw(100 + 12 * np.sin(np.arange(260) / 9), "B")
+    zone = [dict(kind="Demand", pattern="DBR", low=95.0, high=97.0, x0=raw.index[5], color="#1565C0", label="Textbook demand")]
+    ranges = charts.build_figure(raw, "T", [], [], {}, False, 800, txt_zones=zone, more=[([], [], zone)])._levels_ranges
+    for d, (start, _) in zip(ranges["drawn"], ranges["steps"]):
+        assert pd.Timestamp(d["annotations"][0]["x"]) >= pd.Timestamp(start) and pd.Timestamp(d["shapes"][0]["x0"]) == raw.index[5]
