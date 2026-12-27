@@ -106,7 +106,7 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     starts = [start for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly)]
     since = lambda start: shown[shown.index > start] if start > shown.index[0] else shown      # a step starts the day before its first candle: that day's own candle is not in it
     found = [[find(since(start)) if on else [] for find, on in zip(finds, show)] for start in starts[:2]]
-    if not weekly:
+    if not weekly:                                                 # support / resistance and textbook: the 12 months' in both views
         found = [[found[-1][0], sd, found[-1][2]] for _, sd, _ in found]
     if len(starts) > 2:
         last = [wb.fill_side(zs, lambda: find(shown), close) if on else [] for zs, find, on in zip(found[1], finds, show)]
@@ -213,8 +213,9 @@ for tf, cfg in lv.TIMEFRAMES.items():
         st.iframe(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10) if hasattr(st, "iframe") else \
             components.html(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10)
     with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
-        for name, (zones, sd_zones, txt) in zip(charts.names_of(shown.index, tf == "Weekly"), periods):
-            st.write(f"**{name[0].upper()}{name[1:]}**" + (" (support / resistance and textbook from 12 months)" if name == "6 months" else ""))
+        names = charts.names_of(shown.index, tf == "Weekly")
+        for name, (zones, sd_zones, txt) in zip(names, periods):
+            st.write(f"**{name[0].upper()}{name[1:]}**" + (f" (support / resistance and textbook: {names[1]})" if name == "6 months" and len(names) > 1 else ""))
             st.write("Support / resistance zones", [z["label"] for z in zones])
             st.write("Supply / demand zones", [b["label"] for b in sd_zones])
             st.write("Textbook zones", [t["label"] for t in txt])
