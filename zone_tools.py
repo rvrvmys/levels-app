@@ -167,30 +167,37 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
                     pts.append((float(tip), i, "rej", "R" + side))    # owner, 2026-12-19: a rejection wick's tip above the price
                                                                       # (a support wick's below it) forms zones too; its own key,
                                                                       # so the candle's other side stays free
+    weights = [weight(i) for i in range(n)]
+    swings = [((i, "H") in piv) + ((i, "L") in piv) for i in range(n)]
+
+    def rate(k: int) -> tuple | None:
+        """The window starting at free[k]: (key, points, candles, ...); key None while it overlaps a zone already picked (one box
+        there; it may not once some of its points are used). None: too few points, which stays so."""
+        win = free[k:bisect.bisect_right(prices, prices[k] + connect_atr * a, k)]
+        if len(win) < min_points:
+            return None
+        bars = {p[1] for p in win}
+        if len(bars) < 2:
+            return None
+        if any(win[0][0] <= z["high"] and z["low"] <= win[-1][0] for z in out):
+            return None, win
+        is_dense, has_ign = len(win) >= dense_points, bool(bars & ign)
+        n_sw = sum(swings[i] for i in bars)                           # swing candles: a stronger zone (owner, 2026-12-18)
+        score = (sum(weights[i] for i in bars) * (1 + 0.5 * (len(win) - len(bars))) * (1 + 0.5 * n_sw)
+                 * (IGNITION_SCORE if has_ign else 1.0))
+        return (is_dense, score), win, bars, has_ign, is_dense, score
+
     used = set()                                                      # (candle, side) already in a zone
-    while True:
-        free = sorted(p for p in pts if (p[1], p[3]) not in used)
-        prices = [p[0] for p in free]
-        best = None
-        for k, lo in enumerate(prices):                               # every window starting at a point
-            win = free[k:bisect.bisect_right(prices, lo + connect_atr * a, k)]
-            is_dense = len(win) >= dense_points
-            bars = {p[1] for p in win}
-            if len(bars) < 2 or len(win) < min_points:
-                continue
-            if any(win[0][0] <= z["high"] and z["low"] <= win[-1][0] for z in out):
-                continue                                              # overlaps a zone already picked: one box there
-            has_ign = bool(bars & ign)
-            n_sw = sum((i, k) in piv for i in bars for k in ("H", "L"))   # swing candles: a stronger zone (owner, 2026-12-18)
-            score = (sum(weight(i) for i in bars) * (1 + 0.5 * (len(win) - len(bars))) * (1 + 0.5 * n_sw)
-                     * (IGNITION_SCORE if has_ign else 1.0))
-            key = (is_dense, score)
-            if best is None or key > best[0]:
-                best = (key, win, bars, has_ign, is_dense, score)
+    free = sorted(pts)
+    prices = [p[0] for p in free]
+    rated = [rate(k) for k in range(len(free))]                       # every window starting at a point; after each pick only the
+    while True:                                                       # windows it touched are rated again (2026-12-27: was all of them)
+        best = max((r for r in rated if r and r[0]), key=lambda r: r[0], default=None)      # the first of equals
         if best is None:
             break
         _, win, bars, has_ign, is_dense, score = best
-        used |= {(p[1], p[3]) for p in win}
+        gone = {(p[1], p[3]) for p in win}
+        used |= gone
         lo, hi = min(p[0] for p in win), max(p[0] for p in win)
         nh = sum(p[3] in ("H", "RL") for p in win)                   # tops below the price (support tips too): "H" (demand)
         if hi - lo < MIN_BOX_ATR * a:
@@ -204,6 +211,11 @@ def supply_demand_zones(df: pd.DataFrame, window: int, display_bars: int, per_si
                     "rej_tips": sum(p[2] == "rej" for p in win), "dense": is_dense,
                     "swing_lows": sum((i, "L") in piv for i in bars), "swing_highs": sum((i, "H") in piv for i in bars),
                     "ign": has_ign, "score": float(score) * (2.0 if is_dense else 1.0)})
+        left = [(p, r) for p, r in zip(free, rated) if (p[1], p[3]) not in gone]
+        free, new = [p for p, _ in left], out[-1]
+        prices = [p[0] for p in free]
+        rated = [r and (rate(k) if any((p[1], p[3]) in gone for p in r[1]) else
+                        (None, r[1]) if r[1][0][0] <= new["high"] and new["low"] <= r[1][-1][0] else r) for k, (_, r) in enumerate(left)]
     used_bars = {i for i, _ in used}
     for kind in ("L", "H"):
         for i in sorted(ign - used_bars) if LONE_IGNITION else ():         # a lone ignition candle, on the side it left from
