@@ -491,7 +491,7 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"),
-                    ah=json.dumps(ah["price"] if ah else None), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder))
+                    ah=json.dumps(ah["price"] if ah else None), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder).replace("<", "\\u003c"))   # a tag in it (the AH label's <b>) and st.html drops the whole script: no chart
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 

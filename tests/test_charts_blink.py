@@ -214,3 +214,15 @@ def test_each_period_draws_its_own_zones():
     page = charts.chart_html(df, "T", z(90), [], {}, False, 800, more=more)
     data = page.split("ZONES = ", 1)[1].split(", SHOWN = 0;", 1)[0]
     assert [d["shapes"][0]["y0"] for d in json.loads(data)] == [90, 70, 60]
+
+
+def test_no_tag_inside_the_script():
+    """st.html removes a script that has something like a tag in it, so the page had no charts with the AH line's <b> label (2026-12-27)."""
+    import re
+    from datetime import datetime, timezone
+    x = pd.bdate_range("2025-06-24", "2026-12-23")
+    df = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1e6}, index=x)
+    ah = dict(price=101.5, at=datetime(2026, 12, 23, 22, tzinfo=timezone.utc))
+    page = charts.chart_div(df, "T", [], [], {}, False, 800, ah=ah, more=[([], [], []), ([], [], [])])
+    script = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert "AH 101.50" in script and not re.search(r"<[/\w!]", script)
