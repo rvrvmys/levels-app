@@ -108,8 +108,8 @@ def test_short_zone_labels_with_full_label_on_hover():
 
 
 def test_double_click_steps():
-    """Daily 6, 12, 18, 24 months (owner, 2026-12-27), weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the first one."""
-    for weekly, months, x in ((False, (6, 12, 18), pd.date_range("2024-12-24", "2026-12-23", freq="B")),
+    """Daily 6, 12, 18 months (owner, 2026-12-27), weekly 1, 2, 3 years (owner, 2026-12-23); the chart opens with the first one."""
+    for weekly, months, x in ((False, (6, 12), pd.date_range("2025-06-24", "2026-12-23", freq="B")),
                               (True, (12, 24), pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"))):
         full = [x[0] - pd.Timedelta(days=3), x[-1] + pd.Timedelta(days=12)]
         steps = charts.zoom_steps(x, full, weekly)
@@ -153,13 +153,13 @@ def test_supply_demand_labels_have_their_own_space():
 
 
 def test_the_heading_names_match_the_steps():
-    """"Daily (24 months)" follows the double click (owner, 2026-12-23)."""
+    """"Daily (18 months)" follows the double click (owner, 2026-12-23)."""
     def names(x, weekly):
         steps = charts.zoom_steps(x, [x[0], x[-1]], weekly)
         got = charts.period_names(x, steps, weekly)
         assert len(got) == len(steps)
         return got
-    assert names(pd.date_range("2024-12-24", "2026-12-23", freq="B"), False) == ["6 months", "12 months", "18 months", "24 months"]
+    assert names(pd.date_range("2025-06-24", "2026-12-23", freq="B"), False) == ["6 months", "12 months", "18 months"]
     assert names(pd.date_range("2023-12-25", "2026-12-21", freq="W-MON"), True) == ["1 year", "2 years", "3 years"]
     assert names(pd.date_range("2026-04-01", "2026-12-23", freq="B"), False) == ["6 months", "since Apr 1 '26"]
     assert names(pd.date_range("2026-11-16", "2026-12-21", freq="W-MON"), True) == ["since Nov 16 '26"]
@@ -191,6 +191,26 @@ def test_after_hours_line_and_its_label_inside_the_chart():
     assert (line.y0, line.y1, line.line.dash, line.line.color, line.xref) == (130.0, 130.0, "dot", "#000", "paper") and not plain.layout.shapes
     assert label.text == "<b>AH 130.00</b>" and 0.15 < label.x <= 0.9 and "+30.00%" in label.hovertext and "04:31 PM Central" in label.hovertext
     assert fig.layout.yaxis.range[1] > 130 > plain.layout.yaxis.range[1]             # a big move stays in view
-    assert "AH = 130.0;" in charts.chart_html(df, "T", [], [], {}, False, 800, ah=ah) and "AH = null;" in charts.chart_html(df, "T", [], [], {}, False, 800)
+    assert "AH = 130.0," in charts.chart_html(df, "T", [], [], {}, False, 800, ah=ah) and "AH = null," in charts.chart_html(df, "T", [], [], {}, False, 800)
     last = df.iloc[-126:]
     assert charts.ah_spot(last.assign(High=[101.0] * 100 + [131.0] * 26), 130.0, 0.5) < 0.8   # not over the newest candles
+
+
+def test_each_period_draws_its_own_zones():
+    """Owner, 2026-12-27: a double click brings the zones of the period it shows; the after-hours line stays in all."""
+    import json
+    from datetime import datetime, timezone
+    x = pd.bdate_range("2025-06-24", "2026-12-23")
+    p = np.linspace(50, 100, len(x))
+    df = pd.DataFrame({"Open": p, "High": p + 1, "Low": p - 1, "Close": p, "Volume": 1e6}, index=x)
+    z = lambda lo: [dict(type="Support", low=lo, high=lo + 1, label="S")]
+    wide = [dict(side="Supply", low=6789.12, high=6801.22, x0=x[5], color="#D32F2F", label="s")]
+    more = [(z(70), [], []), (z(60), wide, [])]
+    fig = charts.build_figure(df, "T", z(90), [], {}, False, 800, more=more, ah=dict(price=101.0, at=datetime(2026, 12, 23, 22, tzinfo=timezone.utc)))
+    drawn = fig._levels_ranges["drawn"]
+    assert [d["shapes"][0]["y0"] for d in drawn] == [90, 70, 60] and all(d["shapes"][-1]["y0"] == 101.0 for d in drawn)
+    assert [pd.Timestamp(d["shapes"][0]["x0"]) >= s[0] for d, s in zip(drawn, fig._levels_ranges["steps"])] == [True] * 3    # a band starts with its period
+    assert fig.layout.shapes[0].y0 == 90 and fig.layout.margin.r > charts.RIGHT_MARGIN                # opens with the first; room for every period's labels
+    page = charts.chart_html(df, "T", z(90), [], {}, False, 800, more=more)
+    data = page.split("ZONES = ", 1)[1].split(", SHOWN = 0;", 1)[0]
+    assert [d["shapes"][0]["y0"] for d in json.loads(data)] == [90, 70, 60]

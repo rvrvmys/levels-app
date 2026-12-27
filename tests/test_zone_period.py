@@ -19,17 +19,26 @@ def _compute():
     return space["compute"]
 
 
-def test_zones_come_from_stdists_periods_and_the_chart_shows_more():
-    """Owner, 2026-12-27: zones from 1 year of daily and 2 years of weekly bars, as stdist; the charts show 24 months / 3 years."""
-    assert [lv.TIMEFRAMES[t]["zone_months"] for t in ("Daily", "Weekly")] == [12, 24]
+def test_zones_come_from_the_period_shown():
+    """Owner, 2026-12-27: each period a double click shows has the zones of its own candles (daily 6, 12, 18 months, weekly 1, 2, 3 years)."""
     rng = np.random.default_rng(3)
-    for tf, freq, n in (("Daily", "B", 780), ("Weekly", "W-MON", 166)):
+    for tf, freq, n, months in (("Daily", "B", 780, (6, 12, 18)), ("Weekly", "W-MON", 166, (12, 24, 36))):
         cfg = lv.TIMEFRAMES[tf]
         c = 100 + np.cumsum(rng.normal(0, 1, n))
         raw = pd.DataFrame({"Open": c - 0.2, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.date_range(end="2026-12-21", periods=n, freq=freq))
-        shown, zones, sd, _, txt = _compute()(raw, cfg)
-        assert abs((shown.index[-1] - pd.DateOffset(months=cfg["display_months"]) - shown.index[0]).days) <= 8
-        last = raw[raw.index > raw.index[-1] - pd.DateOffset(months=cfg["zone_months"])]
+        shown, periods, _ = _compute()(raw, cfg)
+        assert len(periods) == 3 and cfg["display_months"] == months[-1]
         edges = lambda zs: [(z["low"], z["high"]) for z in zs]
-        assert zones and edges(zones) == edges(lv.build_zones(last, cfg["pivot_window"], cfg["max_zones"]))
-        assert all(z["x0"] >= last.index[0] for z in sd + txt)
+        for m, (zones, sd, txt) in zip(months, periods):
+            last = raw[raw.index > raw.index[-1] - pd.DateOffset(months=m)]
+            assert zones and edges(zones) == edges(lv.build_zones(last, cfg["pivot_window"], cfg["max_zones"]))
+            assert edges(sd) == edges(wb.supply_demand_zones(raw, cfg["pivot_window"], len(last))) and edges(txt) == edges(wb.txtbook_zones(raw, len(last), keep_broken=True))
+            assert all(z["x0"] >= last.index[0] for z in sd + txt)
+        assert edges(periods[0][0]) != edges(periods[-1][0])
+
+
+def test_a_young_ticker_has_one_set_of_zones_per_period_it_fills():
+    c = 100 + np.cumsum(np.random.default_rng(3).normal(0, 1, 60))
+    raw = pd.DataFrame({"Open": c - 0.2, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.bdate_range(end="2026-12-21", periods=60))
+    shown, periods, _ = _compute()(raw, lv.TIMEFRAMES["Daily"])
+    assert len(periods) == 1 == len(charts.names_of(shown.index, False)) and len(shown) == 60

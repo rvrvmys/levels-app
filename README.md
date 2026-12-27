@@ -1,6 +1,6 @@
 # Supply / demand levels
 
-Enter a ticker, see the daily (2 years) and weekly (3 years) chart with supply / demand, textbook and support / resistance zones.
+Enter a ticker, see the daily (18 months) and weekly (3 years) chart with supply / demand, textbook and support / resistance zones.
 `spy_qqq_levels.py` is the original script, unchanged apart from removing the AutoTasks report block and downloading dividend-adjusted bars (Adj Close / Close, as TradingView with ADJ on) by start / end dates, not `period=` (Yahoo can serve those a session behind; glue block at the end); `app.py` is the page. Tests: `pytest tests`.
 
 Run locally: `pip install -r requirements.txt && streamlit run app.py`
@@ -9,9 +9,10 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 
 ## Zones on the chart (updated 2026-12-20)
 
-For the ticker typed, the page draws interactive daily (2 years; owner, 2026-12-27) and weekly (3 years; owner, 2026-12-23) candlestick charts. Zones are found only in
-the last 1 year of daily and the last 2 years of weekly bars (`zone_months`; owner, 2026-12-27), so they are the same as in stdist and the market health report;
-the older candles shown are not used for them. The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
+For the ticker typed, the page draws interactive daily (18 months; owner, 2026-12-27) and weekly (3 years; owner, 2026-12-23) candlestick charts. Zones are found only in
+the candles of the period shown (owner, 2026-12-27): a double click to the next period brings that period's zones, daily 6, 12 and 18 months,
+weekly 1, 2 and 3 years. The 12 months daily and 2 years weekly ones are those of stdist and the market health report. A dragged view
+keeps the zones of the last period, named in the heading; the lists under each chart have every period's. The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
 where it has 50 weeks); daily downloads 3 years, so that the SMA 200 is there from the first candle shown and
 the weekly bars can be made from the daily ones (owner, 2026-12-27, as stdist: Yahoo's own weekly bar is too high in a week with a dividend; it is used only where days are missing).
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit
@@ -62,9 +63,9 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens with 6 months and the weekly with 1 year
   (owner, 2026-12-23), for every ticker entered. Double-click
-  or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6, 12, 18, 24 months and again, weekly 1, 2, 3 years and
+  or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6, 12, 18 months and again, weekly 1, 2, 3 years and
   again; from any other view (dragged, zoomed, shorter) it goes back to the opening view first. The heading over the chart follows: `Daily (6 months)`, or the first and last
-  day shown after a drag or zoom, or `since Nov 19 '26` for a newly listed ticker. The price axis
+  day shown after a drag or zoom with the period its zones are from, or `since Nov 19 '26` for a newly listed ticker. The price axis
   re-fits the candles in view. Zooming out never adds empty space: dates stop at the first / last candle; zooming the price
   axis out makes the chart itself shorter (price pane down to 160 px, the frame on the page with it; volume pane unchanged),
   zooming back in makes it taller again up to its normal height, then zooms in as usual; double-tap restores

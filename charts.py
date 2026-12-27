@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.utils import PlotlyJSONEncoder
 import zone_tools as wb
 
 SMA_COLORS = {"EMA(9)": "#81C784", 21: "#9C4DCC", 35: "#FB8C00", 50: "#000000", 200: "#64B5F6"}   # EMA 9 light green; 21 light purple, 50 black, 200 light blue (owner, 2026-12-21), 35 orange (2026-12-23)
@@ -190,12 +191,66 @@ def txt_label_spots(taken: list[tuple[float, float]], txt_zones: list[dict], lab
     return out
 
 
+def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_zones: list[dict], txt_zones: list[dict],
+                ah: dict | None, pane: float) -> None:
+    """One period's zones and labels (and the after-hours line) on fig: seen = the candles of the period, end = the bands'
+    right end, pane = the price pane's height in pixels."""
+    for z in zones:
+        support = z["type"] == "Support"
+        col = GREEN if support else RED
+        fig.add_shape(type="rect", x0=z.get("x0", seen.index[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
+                      fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
+        fig.add_annotation(x=0.003, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,   # inside the band, at the
+                           text=short_label(z), font=dict(size=10, color="#222"), align="left", bgcolor="rgba(255,255,255,0.6)",   # chart's left edge: no right
+                           **_full(z["label"]))                                                                                    # margin (owner, 2026-12-20)
+    lo, hi = float(seen["Low"].min()), float(seen["High"].max())
+    if ah:
+        lo, hi = min(lo, ah["price"]), max(hi, ah["price"])
+    span = (hi - lo) or max(hi, 1.0) * 0.1
+    label_h = LABEL_PX * span * 1.08 / pane   # one label's height in price (the price pane shows span + 8%)
+    crowded = wb.crowded(sd_zones, label_h)
+    taken = []                                # price bands the supply / demand labels use (the textbook labels avoid them)
+    for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
+        dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
+        line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
+        mid = (hl["low"] + hl["high"]) / 2
+        tall = hl["high"] - hl["low"] >= label_h * BOX_MIN_PX / LABEL_PX
+        if k in crowded and not tall:         # thin and right under the next zone: a thick line (owner, 2026-12-26)
+            fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
+                          line=dict(color=line_col, width=4, dash=dash))
+            y, anchor = mid, "bottom"
+        else:
+            fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
+                          fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
+            y, anchor = mid if k in crowded else hl["high"], "bottom"   # crowded: the label stays at the zone's middle, clear of the next label
+        taken.append((y, y + label_h))
+        fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor=anchor, showarrow=False,
+                           text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
+    spots = txt_label_spots(taken, txt_zones, label_h)
+    for tz, (ty, tanchor) in zip(txt_zones, spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
+        fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
+                      fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
+                                                                dash="dash" if tz.get("breakout") else "dot"))   # dashed: broken
+        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
+                           text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
+    if ah:
+        band = (hi - lo) * LABEL_PX * 1.2 / pane       # the label's height in price
+        fig.add_shape(type="line", x0=0, x1=1, y0=ah["price"], y1=ah["price"], xref="paper", yref="y", line=dict(color="#000", width=1.5, dash="dot"))
+        fig.add_annotation(x=ah_spot(seen, ah["price"], band), xref="paper", xanchor="center", y=ah["price"], yref="y", yanchor="bottom", showarrow=False,
+                           text=f"<b>AH {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
+                           **_full(f"After hours {ah['price']:,.2f} ({ah['price'] / float(seen['Close'].iloc[-1]) - 1:+.2%} from the close), "
+                                   f"last trade {ah['at'].astimezone(ZoneInfo('America/Chicago')):%m/%d %I:%M %p} Central, Tradier"))
+
+
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
-                 weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, ah: dict | None = None) -> go.Figure:
+                 weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, ah: dict | None = None,
+                 more: list[tuple] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
     sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label.
     txt_zones: textbook zones (zone_tools.txtbook_zones): dotted blue (demand) / orange (supply) boxes.
-    ah: the last after-hours trade (quotes.after_hours): a dotted black line, "AH" on it inside the chart (owner, 2026-12-23)."""
+    ah: the last after-hours trade (quotes.after_hours): a dotted black line, "AH" on it inside the chart (owner, 2026-12-23).
+    These zones are the opening period's; more: (zones, sd_zones, txt_zones) of each later zoom_steps period, drawn when a
+    double click shows it (owner, 2026-12-27: the zones come from the candles on screen)."""
     x = df.index
     fig = go.Figure()
     fig.add_trace(go.Candlestick(x=x, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"], name="Price",
@@ -219,44 +274,10 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
                                      line=dict(color=col, width=1.6), hoverinfo="skip"))
     pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
-    for z in zones:
-        support = z["type"] == "Support"
-        col = GREEN if support else RED
-        fig.add_shape(type="rect", x0=z.get("x0", x[0]), x1=end, y0=z["low"], y1=z["high"], xref="x", yref="y",
-                      fillcolor=col, opacity=0.12, line=dict(color=col, width=0.5), layer="below")
-        fig.add_annotation(x=0.003, xref="paper", xanchor="left", y=(z["low"] + z["high"]) / 2, yref="y", showarrow=False,   # inside the band, at the
-                           text=short_label(z), font=dict(size=10, color="#222"), align="left", bgcolor="rgba(255,255,255,0.6)",   # chart's left edge: no right
-                           **_full(z["label"]))                                                                                    # margin (owner, 2026-12-20)
     lo, hi = float(df["Low"].min()), float(df["High"].max())
     if ah:                                    # after a big move the line is outside the candles: the price axis takes it in (_JS too)
         lo, hi = min(lo, ah["price"]), max(hi, ah["price"])
     span = (hi - lo) or max(hi, 1.0) * 0.1
-    label_h = LABEL_PX * span * 1.08 / max((height - 120) * (1 - p_bottom), 100)   # one label's height in price (the price pane shows span + 8%)
-    crowded = wb.crowded(sd_zones, label_h)
-    taken = []                                # price bands the supply / demand labels use (the textbook labels avoid them)
-    for k, hl in enumerate(sd_zones):         # supply / demand zones: unfilled, thin border (black = demand, below the last close; red = supply, above it)
-        dash = "dash" if hl.get("broken") else "solid"                                  # dashed: broken today
-        line_col = _blink(hl["color"]) if hl.get("breakout") else hl["color"]           # broke out / down: blinks
-        mid = (hl["low"] + hl["high"]) / 2
-        tall = hl["high"] - hl["low"] >= label_h * BOX_MIN_PX / LABEL_PX
-        if k in crowded and not tall:         # thin and right under the next zone: a thick line (owner, 2026-12-26)
-            fig.add_shape(type="line", x0=hl["x0"], x1=end, y0=mid, y1=mid, xref="x", yref="y",
-                          line=dict(color=line_col, width=4, dash=dash))
-            y, anchor = mid, "bottom"
-        else:
-            fig.add_shape(type="rect", x0=hl["x0"], x1=end, y0=hl["low"], y1=hl["high"], xref="x", yref="y",
-                          fillcolor="rgba(0,0,0,0)", line=dict(color=line_col, width=2 if hl.get("broken") else 1.4, dash=dash))
-            y, anchor = mid if k in crowded else hl["high"], "bottom"   # crowded: the label stays at the zone's middle, clear of the next label
-        taken.append((y, y + label_h))
-        fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor=anchor, showarrow=False,
-                           text=short_label(hl), font=dict(size=10, color=hl["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(hl["label"]))
-    spots = txt_label_spots(taken, txt_zones or [], label_h)
-    for tz, (ty, tanchor) in zip(txt_zones or [], spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken)
-        fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
-                      fillcolor="rgba(0,0,0,0)", line=dict(color=_blink(tz["color"]) if tz.get("breakout") else tz["color"], width=2 if tz.get("breakout") else 1.6,
-                                                                dash="dash" if tz.get("breakout") else "dot"))   # dashed: broken
-        fig.add_annotation(x=tz["x0"], xref="x", xanchor="left", y=ty, yref="y", yanchor=tanchor, showarrow=False,
-                           text=short_label(tz), font=dict(size=10, color=tz["color"]), bgcolor="rgba(255,255,255,0.7)", **_full(tz["label"]))
     x_full = [x[0] - pd.Timedelta(days=3 if not weekly else 10), end]
     y_full = [lo - span * 0.04, hi + span * 0.04]
     steps = zoom_steps(x, x_full, weekly)
@@ -266,15 +287,16 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         s_lo, s_hi = min(s_lo, ah["price"]), max(s_hi, ah["price"])
     pad = ((s_hi - s_lo) or s_hi * 0.02) * 0.05
     y_open = y_full if len(steps) == 1 else [s_lo - pad, s_hi + pad]
-    if ah:
-        band = (s_hi - s_lo) * LABEL_PX * 1.2 / max((height - 120) * (1 - p_bottom), 100)       # the label's height in price
-        fig.add_shape(type="line", x0=0, x1=1, y0=ah["price"], y1=ah["price"], xref="paper", yref="y", line=dict(color="#000", width=1.5, dash="dot"))
-        fig.add_annotation(x=ah_spot(seen, ah["price"], band), xref="paper", xanchor="center", y=ah["price"], yref="y", yanchor="bottom", showarrow=False,
-                           text=f"<b>AH {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
-                           **_full(f"After hours {ah['price']:,.2f} ({ah['price'] / float(df['Close'].iloc[-1]) - 1:+.2%} from the close), "
-                                   f"last trade {ah['at'].astimezone(ZoneInfo('America/Chicago')):%m/%d %I:%M %p} Central, Tradier"))
+    pane = max((height - 120) * (1 - p_bottom), 100)                 # the price pane, in pixels
+    periods = ([(zones, sd_zones, txt_zones)] + list(more or []))[:len(steps)]
+    drawn = []                                # each period's zones as Plotly shapes and annotations, for _JS
+    for (z, sd, txt), step in zip(periods, steps):
+        layer = go.Figure()
+        _draw_zones(layer, df[x >= step[0]], end, z, sd, txt or [], ah, pane)
+        drawn.append({k: layer.to_plotly_json()["layout"].get(k, []) for k in ("shapes", "annotations")})
+    fig.update_layout(**drawn[0])
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin(sd_zones), t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin([z for p in periods for z in p[1]]), t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=steps[0],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -286,7 +308,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly))   # for chart_html's double tap
+    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly), drawn=drawn)   # for chart_html's double tap
     return fig
 
 
@@ -300,8 +322,8 @@ def ah_spot(seen: pd.DataFrame, price: float, band: float) -> float:
     return 0.5
 
 
-ZOOM_STEPS = {"daily": (6, 12, 18), "weekly": (12, 24)}      # months a double click shows, then the whole chart (WHOLE), then from the start (owner, 2026-12-23, 12-27)
-WHOLE = {"daily": 24, "weekly": 36}                          # months of the whole chart (spy_qqq_levels.TIMEFRAMES: display_months)
+ZOOM_STEPS = {"daily": (6, 12), "weekly": (12, 24)}          # months a double click shows, then the whole chart (WHOLE), then from the start (owner, 2026-12-23, 12-27)
+WHOLE = {"daily": 18, "weekly": 36}                          # months of the whole chart (spy_qqq_levels.TIMEFRAMES: display_months)
 
 
 def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
@@ -315,19 +337,24 @@ def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
     return out + [x_full]
 
 
+def names_of(x, weekly: bool) -> list[str]:
+    """period_names of a chart of these dates."""
+    return period_names(x, zoom_steps(x, [x[0], x[-1]], weekly), weekly)
+
+
 def period_names(x, steps: list, weekly: bool) -> list[str]:
     """What the heading over the chart says at each of zoom_steps: "6 months", "2 years"; "since Nov 19 '26" for the whole chart of a
     ticker listed later than the chart's period (owner, 2026-12-23)."""
     names = [f"{m} months" if not weekly else f"{m // 12} year{'s' if m > 12 else ''}" for m in ZOOM_STEPS["weekly" if weekly else "daily"]]
     whole = x[0] <= x[-1] - pd.DateOffset(months=WHOLE["weekly" if weekly else "daily"]) + pd.Timedelta(days=20)
-    last = ("3 years" if weekly else "24 months") if whole else f"since {x[0]:%b} {x[0].day} '{x[0]:%y}"
+    last = ("3 years" if weekly else "18 months") if whole else f"since {x[0]:%b} {x[0].day} '{x[0]:%y}"
     return names[:len(steps) - 1] + [last]
 
 
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s, ZONES = %(drawn)s, SHOWN = 0;
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -363,8 +390,8 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
-  // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12, 18, 24 months; weekly 1, 2, 3 years; the last
-  // is the whole chart), prices fitted; it opens with the first, and any other view (dragged, zoomed, shorter) goes back to that
+  // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12, 18 months; weekly 1, 2, 3 years; the last
+  // is the whole chart), prices fitted, with the zones found in that period (owner, 2026-12-27); it opens with the first, and any other view (dragged, zoomed, shorter) goes back to that
   function fitY(a, b){
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < T.length; i++) if (T[i] >= a && T[i] <= b) { if (LO[i] < lo) lo = LO[i]; if (HI[i] > hi) hi = HI[i]; }
@@ -372,6 +399,7 @@ _JS = r"""
     if (AH !== null && b >= T[T.length - 1]) { lo = Math.min(lo, AH); hi = Math.max(hi, AH); }    // the after-hours line, with the last candle in view
     var pad = (hi - lo || hi * 0.02) * 0.05; return [lo - pad, hi + pad];
   }
+  function zonesOf(k){ SHOWN = Math.min(k, ZONES.length - 1); return {"shapes": ZONES[SHOWN].shapes, "annotations": ZONES[SHOWN].annotations}; }
   function near(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; }
   // the page's heading says the period on screen (owner, 2026-12-23): "Daily (6 months)"; dragged or zoomed: its first and last day
   function heading(){
@@ -380,8 +408,8 @@ _JS = r"""
     if (i < 0) {
       var a = ts(cur[0]), b = ts(cur[1]), seen = T.filter(function(t){ return t >= a && t <= b; }); if (!seen.length) return;
       var day = function(t){ var d = new Date(t); return d.toLocaleString("en-US", {month: "short", timeZone: "UTC"}) + " " + d.getUTCDate() + " '" + String(d.getUTCFullYear()).slice(2); };
-      name = day(seen[0]) + " to " + day(seen[seen.length - 1]);
-    }
+      name = day(seen[0]) + " to " + day(seen[seen.length - 1]) + ", zones " + (NAMES[SHOWN].indexOf("since") ? "from " : "") + NAMES[SHOWN];   // dragged: the last period's zones stay
+    } else if (Math.min(i, ZONES.length - 1) !== SHOWN) Plotly.relayout(gd, zonesOf(i));       // all candles by the toolbar, say
     var text = HEAD + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;     // the text only: the element is Streamlit's
   }
@@ -393,7 +421,7 @@ _JS = r"""
       var y = yOf(i), tol = (y[1] - y[0]) * 0.03;                  // a price axis stretched by hand is another view too
       return near(cur[0], r[0]) && near(cur[1], r[1]) && Math.abs(yr[0] - y[0]) < tol && Math.abs(yr[1] - y[1]) < tol; }) : -1;
     var k = (at + 1) %% XS.length, r = XS[k];
-    var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
+    var upd = Object.assign(paneHeight(LP0), zonesOf(k), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
     busy = true; Plotly.relayout(gd, upd).then(done, done);
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
@@ -450,8 +478,8 @@ _JS = r"""
 
 def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                weekly: bool, height: int = 820, inline_js: bool = False, txt_zones: list[dict] | None = None,
-               ah: dict | None = None) -> str:
-    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones, ah)
+               ah: dict | None = None, more: list[tuple] | None = None) -> str:
+    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones, ah, more)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
                        config=dict(scrollZoom=True, displaylogo=False, doubleClick=False,   # the double tap is ours (_JS)
@@ -463,19 +491,19 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"),
-                    ah=json.dumps(ah["price"] if ah else None))
+                    ah=json.dumps(ah["price"] if ah else None), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder))
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 
 def chart_div(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
               weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, lib_url: str | None = None,
-              ah: dict | None = None) -> str:
+              ah: dict | None = None, more: list[tuple] | None = None) -> str:
     """The chart as a piece of the page itself, no frame (owner, 2026-12-21: no scroll bar inside the chart, the page
     redraws): for st.html(..., unsafe_allow_javascript=True). plotly.js loads once from its CDN (lib_url: another copy,
     for tests); every chart on the page waits for it."""
     import re
     from plotly.offline import get_plotlyjs_version
-    page = chart_html(df, title, zones, sd_zones, smas, weekly, height, inline_js=False, txt_zones=txt_zones, ah=ah)
+    page = chart_html(df, title, zones, sd_zones, smas, weekly, height, inline_js=False, txt_zones=txt_zones, ah=ah, more=more)
     body = page.split("<body style='margin:0'>", 1)[1].rsplit("</body>", 1)[0]
     scripts = [m.group(2) for m in re.finditer(r"<script([^>]*)>(.*?)</script>", body, re.S) if "src=" not in m.group(1)]
     markup = re.sub(r"<script[^>]*>.*?</script>", "", body, flags=re.S)

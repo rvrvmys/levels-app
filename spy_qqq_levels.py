@@ -2,7 +2,7 @@
 """
 SPY / QQQ support & resistance zone analyzer.
 
-  * Daily chart  -> last 2 years of daily candles
+  * Daily chart  -> last 18 months of daily candles
   * Weekly chart -> last 3 years of weekly candles
   * Zones are found from swing highs/lows (pivots), clustered by price,
     and drawn as light bands:
@@ -35,8 +35,7 @@ from matplotlib.patches import Rectangle
 # --------------------------------------------------------------------------
 TIMEFRAMES = {
     "Daily": {
-        "display_months": 24, # what is shown on the chart
-        "zone_months": 12,    # the zones come from these, as in stdist and the market health report (owner, 2026-12-27)
+        "display_months": 18, # what is shown on the chart
         "fetch_period": "3y",     # extra history so SMA(200) is valid across the chart, and the weekly bars are made from it (owner, 2026-12-27)
         "interval": "1d",
         "pivot_window": 5,    # bars on each side that must be lower/higher
@@ -44,7 +43,6 @@ TIMEFRAMES = {
         "smas": [21, 35, 50, 200],     # 35: owner, 2026-12-23
     },
     "Weekly": {
-        "zone_months": 24,
         "display_months": 36,   # all that is downloaded (owner, 2026-12-23: 3 years, no weekly 200)
         "fetch_period": "3y",
         "interval": "1wk",
@@ -270,7 +268,7 @@ def prepare(df: pd.DataFrame, cfg) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(
-        description="Daily (2 years) and weekly (3 years) support/resistance zone charts with SMAs")
+        description="Daily (18 months) and weekly (3 years) support/resistance zone charts with SMAs")
     parser.add_argument("tickers", nargs="*", default=["SPY", "QQQ"],
                         help=f"1 to {MAX_TICKERS} ticker symbols (default: SPY QQQ)")
     parser.add_argument("--outdir", default="charts", help="folder for the PNG charts")
