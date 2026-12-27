@@ -103,13 +103,14 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
              lambda seen: wb.supply_demand_zones(raw, cfg["pivot_window"], len(seen), connect_atr=connect_atr, box_atr=box_atr),
              lambda seen: wb.txtbook_zones(raw, len(seen), keep_broken=True))      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
     starts = [start for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly)]
-    found = [[find(shown[shown.index >= start]) if on else [] for find, on in zip(finds, show)] for start in starts[:2]]
+    since = lambda start: shown[shown.index > start] if start > shown.index[0] else shown      # a step starts the day before its first candle: that day's own candle is not in it
+    found = [[find(since(start)) if on else [] for find, on in zip(finds, show)] for start in starts[:2]]
     if len(starts) > 2:
         last = [wb.fill_side(zs, lambda: find(shown), close) if on else [] for zs, find, on in zip(found[1], finds, show)]
         if any(z.get("older") for zs in (last[:2] if any(show[:2]) else last) for z in zs):      # textbook zones often lack a side: alone they do not call for it
             found.append(last)
         else:                                                      # not needed: the chart ends with the period before
-            shown = shown[shown.index >= starts[1]]
+            shown = since(starts[1])
     periods = [(sr, wb.classify(sd, close, before, "this week" if weekly else "today", closes=shown["Close"]), txt)      # price inside keeps its side
                for sr, sd, txt in found]
     for zs in periods[-1]:

@@ -13,8 +13,8 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 (https://github.com/rvrvmys/AutoTasks/blob/main/ZONE_RULES.md).
 
 For the ticker typed, the page draws interactive daily (6 and 12 months) and weekly (1 and 2 years) candlestick charts. Zones are found only in
-the candles of the period shown (owner, 2026-12-27): a double click to the next period brings that period's zones. The 12 months daily and 2 years
-weekly ones are those of stdist and the market health report. A third period, 18 months or 3 years, is there only when it is needed (owner, 2026-12-27,
+the candles of the period shown (owner, 2026-12-27): a double click to the next period brings that period's zones. Supply / demand of the opening 6 months and
+1 year, support / resistance and textbook of the 12 months and 2 years, are those of stdist and the market health report. A third period, 18 months or 3 years, is there only when it is needed (owner, 2026-12-27,
 MSTR): the price has no zone above it, or none below it, in 12 months / 2 years and the older candles have one there. It shows the zones of
 12 months / 2 years plus the older ones on that side (`zone_tools.fill_side`, stdist's rule; support / resistance, supply / demand and textbook each by
 itself, only the kinds ticked; a missing textbook zone alone does not call for it, as they often lack a side: 3 of 100 tickers daily, 5 weekly). Without it the older candles are not on the chart at all. A dragged view

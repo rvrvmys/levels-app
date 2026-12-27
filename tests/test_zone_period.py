@@ -63,3 +63,18 @@ def test_a_young_ticker_has_one_set_of_zones_per_period_it_fills():
     raw = pd.DataFrame({"Open": c - 0.2, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.bdate_range(end="2026-12-21", periods=60))
     shown, periods, _ = _compute()(raw, lv.TIMEFRAMES["Daily"])
     assert len(periods) == 1 == len(charts.names_of(shown.index, False)) and len(shown) == 60
+
+
+def test_a_period_starts_after_its_date():
+    """The candle dated exactly 6 (12) months back is not in the period, as in stdist (bars_of): it was, and 9 of 100 tickers' zones differed (2026-12-27)."""
+    raw = _raw(100 + 12 * np.sin(np.arange(780) / 9) + np.random.default_rng(3).normal(0, 1, 780), "B")
+    raw.index = pd.bdate_range(end="2026-12-24", periods=780)                       # 6/24/2026 is a Wednesday, 12/24/2025 too
+    seen = []
+    compute, real = _compute(), wb.supply_demand_zones
+    wb.supply_demand_zones = lambda df, w, n, **k: seen.append(n) or real(df, w, n, **k)
+    try:
+        shown = compute(raw, lv.TIMEFRAMES["Daily"], show=(False, True, False))[0]
+    finally:
+        wb.supply_demand_zones = real
+    assert seen[:2] == [int((raw.index > raw.index[-1] - pd.DateOffset(months=m)).sum()) for m in (6, 12)]
+    assert shown.index[0] > pd.Timestamp("2025-12-24") or len(seen) == 3
