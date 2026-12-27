@@ -301,6 +301,17 @@ def came_from(closes, low: float, high: float) -> str | None:
     return None
 
 
+def fill_side(found: list[dict], wider, close: float) -> list[dict]:
+    """found, plus wider()'s zones on a side of the price where found has none at all (owner, 2026-12-27: older candles count
+    only where no recent zone is). They are marked older, never touch a zone of found, and stay while price is inside one."""
+    above, below = any(z["low"] > close for z in found), any(z["high"] < close for z in found)
+    if above and below:
+        return found
+    apart = lambda z: all(z["low"] > f["high"] or z["high"] < f["low"] for f in found)
+    return found + [dict(z, older=True) for z in wider()
+                    if (not above and z["high"] >= close or not below and z["low"] <= close) and apart(z)]
+
+
 def classify(sd_zones: list[dict], close: float, prev_close: float | None = None, unit: str = "today",
              closes=None) -> list[dict]:
     """Below the last close: demand (black). Above it: supply (red). A zone the close is inside: see below.

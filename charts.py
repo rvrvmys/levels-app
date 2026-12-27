@@ -322,8 +322,8 @@ def ah_spot(seen: pd.DataFrame, price: float, band: float) -> float:
     return 0.5
 
 
-ZOOM_STEPS = {"daily": (6, 12), "weekly": (12, 24)}          # months a double click shows, then the whole chart (WHOLE), then from the start (owner, 2026-12-23, 12-27)
-WHOLE = {"daily": 18, "weekly": 36}                          # months of the whole chart (spy_qqq_levels.TIMEFRAMES: display_months)
+ZOOM_STEPS = {"daily": (6, 12, 18), "weekly": (12, 24, 36)}  # months a double click shows, then from the start again; the chart ends with the second
+#                                                              unless older zones are needed (app.compute; owner, 2026-12-27)
 
 
 def zoom_steps(x, x_full: list, weekly: bool) -> list[list]:
@@ -345,9 +345,10 @@ def names_of(x, weekly: bool) -> list[str]:
 def period_names(x, steps: list, weekly: bool) -> list[str]:
     """What the heading over the chart says at each of zoom_steps: "6 months", "2 years"; "since Nov 19 '26" for the whole chart of a
     ticker listed later than the chart's period (owner, 2026-12-23)."""
-    names = [f"{m} months" if not weekly else f"{m // 12} year{'s' if m > 12 else ''}" for m in ZOOM_STEPS["weekly" if weekly else "daily"]]
-    whole = x[0] <= x[-1] - pd.DateOffset(months=WHOLE["weekly" if weekly else "daily"]) + pd.Timedelta(days=20)
-    last = ("3 years" if weekly else "18 months") if whole else f"since {x[0]:%b} {x[0].day} '{x[0]:%y}"
+    months = ZOOM_STEPS["weekly" if weekly else "daily"]
+    names = [f"{m} months" if not weekly else f"{m // 12} year{'s' if m > 12 else ''}" for m in months]
+    last = next((n for n, m in zip(names, months) if abs(x[0] - (x[-1] - pd.DateOffset(months=m))) <= pd.Timedelta(days=20)),
+                f"since {x[0]:%b} {x[0].day} '{x[0]:%y}")
     return names[:len(steps) - 1] + [last]
 
 
@@ -390,7 +391,7 @@ _JS = r"""
     tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
   });
   gd.addEventListener("mouseleave", hide);
-  // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12, 18 months; weekly 1, 2, 3 years; the last
+  // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12 months; weekly 1, 2 years; 18 months / 3 years when needed; the last
   // is the whole chart), prices fitted, with the zones found in that period (owner, 2026-12-27); it opens with the first, and any other view (dragged, zoomed, shorter) goes back to that
   function fitY(a, b){
     var lo = Infinity, hi = -Infinity;

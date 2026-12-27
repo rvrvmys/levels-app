@@ -77,7 +77,7 @@ def test_what_each_chart_shows_and_a_full_daily_200_line():
     daily, weekly = lv.TIMEFRAMES["Daily"], lv.TIMEFRAMES["Weekly"]
     assert (daily["display_months"], weekly["display_months"], weekly["fetch_period"], weekly["smas"]) == (18, 36, "3y", [21, 35, 50])
     assert daily["fetch_period"] == weekly["fetch_period"]                   # the weekly bars are made from the days (owner, 2026-12-27)
-    assert (charts.WHOLE["daily"], charts.WHOLE["weekly"]) == (18, 36)
+    assert (charts.ZOOM_STEPS["daily"][-1], charts.ZOOM_STEPS["weekly"][-1]) == (18, 36)
     days = int(float(daily["fetch_period"].rstrip("y")) * lv.FETCH_DAYS_PER_YEAR) + lv.FETCH_EXTRA_DAYS
     idx = pd.date_range(end="2026-12-23", start=pd.Timestamp("2026-12-23") - pd.Timedelta(days=days), freq="B")
     c = pd.Series(1.0, index=idx[~idx.isin(idx[::25])])                       # about 10 holidays a year

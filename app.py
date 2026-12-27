@@ -23,7 +23,8 @@ ABOUT = """
 <h4>How to read these charts</h4>
 <h5>Zones</h5>
 <p>Found only in the candles of the period shown: double-click for the next period and the zones change with it.
-The 12 months daily and 2 years weekly ones are those of stdist.</p>
+The 12 months daily and 2 years weekly ones are those of stdist. Only when the price has no support / resistance or no supply / demand zone on one side, and the
+older candles have one, there is a longer period too, 18 months or 3 years, with the older zones added on that side.</p>
 <p><b>Support / resistance</b> (green / red bands): swing levels where price turned before.</p>
 <p><b>Supply / demand</b> (red box above the last close, black box below it): 3 or more candle wick tips and body edges
 that line up within the <i>Connect</i> distance (x ATR). Close zones join into one box no taller than the <i>Box cap</i>.
@@ -37,7 +38,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
-6, 12 and 18 months on the daily chart and 1, 2 and 3 years on the weekly one. The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
+6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
 chart it. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
@@ -87,19 +88,34 @@ def load(ticker: str) -> dict:
     return raw
 
 
-def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR):
+def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR, show: tuple = (True, True, True)):
+    """(the chart's candles, [(support / resistance, supply / demand, textbook zones) of each period a double click shows], averages).
+    A period's zones come from its own candles (owner, 2026-12-27), daily 6 and 12 months, weekly 1 and 2 years. The last, 18 months or
+    3 years, is there only when the period before has no zone above the price, or none below it, and the older candles have
+    one: that period's zones plus the older ones on that side (wb.fill_side, as stdist), each kind by itself; a textbook
+    zone alone does not call for it (unless only those are drawn). show: which kinds are drawn."""
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     shown = shown.assign(VolAvg20=raw["Volume"].rolling(charts.VOL_AVG_BARS).mean().reindex(shown.index))   # candle hover: relative volume (owner, 2026-12-20)
-    closes = (float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]))
+    close, before = float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2])
     weekly = cfg["interval"] == "1wk"
-    periods = []                                                  # the zones of each period a double click shows, from its own candles (owner, 2026-12-27)
-    for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly):
-        seen = shown[shown.index >= start]
-        zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
-                 for z in lv.build_zones(seen, cfg["pivot_window"], cfg["max_zones"])]
-        sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(seen), connect_atr=connect_atr, box_atr=box_atr), *closes,
-                               "this week" if weekly else "today", closes=seen["Close"])   # price inside keeps its side
-        periods.append((zones, sd_zones, wb.txtbook_zones(raw, len(seen), keep_broken=True)))      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
+    finds = (lambda seen: [dict(z, x0=seen.index[0], label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
+                           for z in lv.build_zones(seen, cfg["pivot_window"], cfg["max_zones"])],
+             lambda seen: wb.supply_demand_zones(raw, cfg["pivot_window"], len(seen), connect_atr=connect_atr, box_atr=box_atr),
+             lambda seen: wb.txtbook_zones(raw, len(seen), keep_broken=True))      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
+    starts = [start for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly)]
+    found = [[find(shown[shown.index >= start]) if on else [] for find, on in zip(finds, show)] for start in starts[:2]]
+    if len(starts) > 2:
+        last = [wb.fill_side(zs, lambda: find(shown), close) if on else [] for zs, find, on in zip(found[1], finds, show)]
+        if any(z.get("older") for zs in (last[:2] if any(show[:2]) else last) for z in zs):      # textbook zones often lack a side: alone they do not call for it
+            found.append(last)
+        else:                                                      # not needed: the chart ends with the period before
+            shown = shown[shown.index >= starts[1]]
+    periods = [(sr, wb.classify(sd, close, before, "this week" if weekly else "today", closes=shown["Close"]), txt)      # price inside keeps its side
+               for sr, sd, txt in found]
+    for zs in periods[-1]:
+        for z in zs:
+            if z.get("older"):
+                z["label"] += f" - from before the last {'2 years' if weekly else '12 months'}"
     st_ = charts.supertrend(raw).reindex(shown.index)                      # on the full history (owner, 2026-12-21)
     shown = shown.assign(ST=st_["supertrend"], STtrend=st_["trend"])
     smas = {"EMA(9)": raw["Close"].ewm(span=9, adjust=False).mean().reindex(shown.index)}   # EMA 9 too, daily and weekly (owner, 2026-12-21)
@@ -178,12 +194,11 @@ for tf, cfg in lv.TIMEFRAMES.items():
     pct = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_{tf}_{ticker}",   # per ticker: a new ticker starts at 100 (owner, 2026-12-21)
                             help="This chart's height as a % of its normal height; the page redraws at the new size (owner, 2026-12-21).")
     try:
-        shown, periods, smas = compute(data[tf], cfg, connect_atr, box_atr)
+        shown, periods, smas = compute(data[tf], cfg, connect_atr, box_atr, (show_sr, show_sd, show_txt))
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
-    periods = [(z if show_sr else [], sd if show_sd else [], txt if show_txt else []) for z, sd, txt in periods]
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
     args = (shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),

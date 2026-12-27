@@ -19,22 +19,43 @@ def _compute():
     return space["compute"]
 
 
+EDGES = lambda zs: [(z["low"], z["high"]) for z in zs]
+
+
+def _raw(c, freq):
+    return pd.DataFrame({"Open": c - 0.2, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.date_range(end="2026-12-21", periods=len(c), freq=freq))
+
+
 def test_zones_come_from_the_period_shown():
-    """Owner, 2026-12-27: each period a double click shows has the zones of its own candles (daily 6, 12, 18 months, weekly 1, 2, 3 years)."""
-    rng = np.random.default_rng(3)
-    for tf, freq, n, months in (("Daily", "B", 780, (6, 12, 18)), ("Weekly", "W-MON", 166, (12, 24, 36))):
+    """Owner, 2026-12-27: each period a double click shows has the zones of its own candles: daily 6 and 12 months, weekly 1 and 2 years."""
+    for tf, freq, n, months in (("Daily", "B", 780, (6, 12)), ("Weekly", "W-MON", 166, (12, 24))):
         cfg = lv.TIMEFRAMES[tf]
-        c = 100 + np.cumsum(rng.normal(0, 1, n))
-        raw = pd.DataFrame({"Open": c - 0.2, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 1e6}, index=pd.date_range(end="2026-12-21", periods=n, freq=freq))
-        shown, periods, _ = _compute()(raw, cfg)
-        assert len(periods) == 3 and cfg["display_months"] == months[-1]
-        edges = lambda zs: [(z["low"], z["high"]) for z in zs]
-        for m, (zones, sd, txt) in zip(months, periods):
+        raw = _raw(100 + 12 * np.sin(np.arange(n) / 9) + np.random.default_rng(3).normal(0, 1, n), freq)      # a range: zones on both sides
+        raw.iloc[-1, raw.columns.get_loc("Close")] = 100.0
+        shown, periods, _ = _compute()(raw, cfg, show=(True, False, False))
+        assert len(periods) == 2 and charts.names_of(shown.index, tf == "Weekly") == (["6 months", "12 months"] if tf == "Daily" else ["1 year", "2 years"])
+        assert len(charts.build_figure(shown, "T", periods[0][0], [], {}, tf == "Weekly", 800, more=periods[1:])._levels_ranges["drawn"]) == 2
+        _, everything, _ = _compute()(raw, cfg)
+        for m, (zones, sd, txt) in zip(months, everything):
             last = raw[raw.index > raw.index[-1] - pd.DateOffset(months=m)]
-            assert zones and edges(zones) == edges(lv.build_zones(last, cfg["pivot_window"], cfg["max_zones"]))
-            assert edges(sd) == edges(wb.supply_demand_zones(raw, cfg["pivot_window"], len(last))) and edges(txt) == edges(wb.txtbook_zones(raw, len(last), keep_broken=True))
-            assert all(z["x0"] >= last.index[0] for z in sd + txt)
-        assert edges(periods[0][0]) != edges(periods[-1][0])
+            assert zones and EDGES(zones) == EDGES(lv.build_zones(last, cfg["pivot_window"], cfg["max_zones"]))
+            assert EDGES(sd) == EDGES(wb.supply_demand_zones(raw, cfg["pivot_window"], len(last))) and EDGES(txt) == EDGES(wb.txtbook_zones(raw, len(last), keep_broken=True))
+            assert all(z["x0"] >= last.index[0] for z in zones + sd + txt)
+
+
+def test_the_longest_period_only_when_a_side_has_no_zone():
+    """Owner, 2026-12-27 (MSTR): 18 months / 3 years only when needed: the price fell under every zone of the last 12 months / 2 years."""
+    for tf, freq, n, back, names in (("Daily", "B", 780, 262, ["6 months", "12 months", "18 months"]), ("Weekly", "W-MON", 166, 106, ["1 year", "2 years", "3 years"])):
+        cfg = lv.TIMEFRAMES[tf]
+        wave = 6 * np.sin(np.arange(n) / 4) + np.random.default_rng(3).normal(0, 0.5, n)
+        c = np.where(np.arange(n) < n - back, 60 + wave, 200 + wave)             # old candles around 60, the last period around 200 ...
+        c[-12:] = np.linspace(190, 80, 12)                                         # ... and now down to 80
+        shown, periods, _ = _compute()(_raw(c, freq), cfg, show=(True, False, False))
+        assert charts.names_of(shown.index, tf == "Weekly") == names and len(periods) == 3
+        old = [z for z in periods[2][0] if z.get("older")]
+        assert old and all(z["high"] < 85 and "before the last" in z["label"] for z in old)
+        assert EDGES(periods[2][0])[:len(periods[1][0])] == EDGES(periods[1][0]) and not any(z["low"] < 80 for z in periods[1][0])
+        assert _compute()(_raw(c, freq), cfg, show=(False, False, False))[1] == [([], [], [])] * 2         # nothing drawn: nothing needed
 
 
 def test_a_young_ticker_has_one_set_of_zones_per_period_it_fills():
