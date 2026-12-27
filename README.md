@@ -10,7 +10,8 @@ Deploy: share.streamlit.io -> New app -> pick this repo, branch main, file `app.
 ## Zones on the chart (updated 2026-12-20)
 
 For the ticker typed, the page draws interactive daily (2 years; owner, 2026-12-27) and weekly (3 years; owner, 2026-12-23) candlestick charts. Zones are found only in
-the bars the chart shows (daily: the last 2 years, weekly: the last 3 years). The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
+the last 1 year of daily and the last 2 years of weekly bars (`zone_months`; owner, 2026-12-27), so they are the same as in stdist and the market health report;
+the older candles shown are not used for them. The weekly chart shows all it downloads (no SMA 200, and the SMA 50 starts
 where it has 50 weeks); daily downloads 3 years, so that the SMA 200 is there from the first candle shown and
 the weekly bars can be made from the daily ones (owner, 2026-12-27, as stdist: Yahoo's own weekly bar is too high in a week with a dividend; it is used only where days are missing).
 Today's candle (owner, 2026-12-21, as AutoTasks stdist): Tradier's real-time quote when `TRADIER_TOKEN` is set (Streamlit

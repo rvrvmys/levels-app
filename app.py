@@ -3,6 +3,7 @@ support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zo
 import importlib
 import warnings
 
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -21,6 +22,7 @@ st.set_page_config(page_title="Supply / Demand Levels", layout="wide")
 ABOUT = """
 <h4>How to read these charts</h4>
 <h5>Zones</h5>
+<p>Found in the last 1 year on the daily chart and the last 2 years on the weekly one, as in stdist.</p>
 <p><b>Support / resistance</b> (green / red bands): swing levels where price turned before.</p>
 <p><b>Supply / demand</b> (red box above the last close, black box below it): 3 or more candle wick tips and body edges
 that line up within the <i>Connect</i> distance (x ATR). Close zones join into one box no taller than the <i>Box cap</i>.
@@ -87,15 +89,16 @@ def load(ticker: str) -> dict:
 def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR):
     shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
     shown = shown.assign(VolAvg20=raw["Volume"].rolling(charts.VOL_AVG_BARS).mean().reindex(shown.index))   # candle hover: relative volume (owner, 2026-12-20)
+    recent = shown[shown.index > shown.index[-1] - pd.DateOffset(months=cfg["zone_months"])]      # the zones' bars: 1 year daily, 2 years weekly, as stdist (owner, 2026-12-27)
     zones = [dict(z, label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
-             for z in lv.build_zones(shown, cfg["pivot_window"], cfg["max_zones"])]
-    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(shown), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
-                           "this week" if cfg["interval"] == "1wk" else "today", closes=shown["Close"])   # price inside keeps its side
+             for z in lv.build_zones(recent, cfg["pivot_window"], cfg["max_zones"])]
+    sd_zones = wb.classify(wb.supply_demand_zones(raw, cfg["pivot_window"], len(recent), connect_atr=connect_atr, box_atr=box_atr), float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2]),
+                           "this week" if cfg["interval"] == "1wk" else "today", closes=recent["Close"])   # price inside keeps its side
     st_ = charts.supertrend(raw).reindex(shown.index)                      # on the full history (owner, 2026-12-21)
     shown = shown.assign(ST=st_["supertrend"], STtrend=st_["trend"])
     smas = {"EMA(9)": raw["Close"].ewm(span=9, adjust=False).mean().reindex(shown.index)}   # EMA 9 too, daily and weekly (owner, 2026-12-21)
     smas.update({n: shown[f"SMA{n}"] for n in cfg["smas"]})
-    txt = wb.txtbook_zones(raw, len(shown), keep_broken=True)      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
+    txt = wb.txtbook_zones(raw, len(recent), keep_broken=True)      # (broken today kept, to blink) the books' base + departure zones (owner, 2026-12-18)
     return shown, zones, sd_zones, smas, txt
 
 

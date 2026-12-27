@@ -35,7 +35,8 @@ from matplotlib.patches import Rectangle
 # --------------------------------------------------------------------------
 TIMEFRAMES = {
     "Daily": {
-        "display_months": 24, # what is shown on the chart (and used for zones)
+        "display_months": 24, # what is shown on the chart
+        "zone_months": 12,    # the zones come from these, as in stdist and the market health report (owner, 2026-12-27)
         "fetch_period": "3y",     # extra history so SMA(200) is valid across the chart, and the weekly bars are made from it (owner, 2026-12-27)
         "interval": "1d",
         "pivot_window": 5,    # bars on each side that must be lower/higher
@@ -43,6 +44,7 @@ TIMEFRAMES = {
         "smas": [21, 35, 50, 200],     # 35: owner, 2026-12-23
     },
     "Weekly": {
+        "zone_months": 24,
         "display_months": 36,   # all that is downloaded (owner, 2026-12-23: 3 years, no weekly 200)
         "fetch_period": "3y",
         "interval": "1wk",
