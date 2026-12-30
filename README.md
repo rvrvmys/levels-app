@@ -65,7 +65,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
 * **Labels:** short (`Res 241.04–244.93`, `Supply 170.14–171.61`, `Txt supply DBD 199.81–208.81`, `*` = broken or price
   inside); point at one for its full label on light yellow. Support / resistance labels sit inside their bands at the
   chart's left edge, supply / demand labels in their own space right of the candles (owner, 2026-12-23: they covered the newest ones), textbook labels under (or over) their box's
-  left end. That space is as wide as the longest label, 12 px without supply / demand zones; a textbook label may reach into it.
+  left end. That space is as wide as the longest label, and never narrower than the mouse line's price (46 px at 600.00); a textbook label may reach into it.
 * **Mouse:** dashed horizontal and vertical lines follow it (the vertical one snaps to the nearest candle); the price
   shows as plain black text at the right end of the line (owner, 2026-12-30) (`N.NNx` in the volume pane). Hover boxes are light yellow.
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens with 6 months and the weekly with 1 year

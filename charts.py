@@ -133,12 +133,16 @@ def supertrend(df: pd.DataFrame, period: int = ST_PERIOD, multiplier: float = ST
 
 
 HOVER_BG, HOVER_EDGE = "#FFF9C4", "#B8A200"   # hover boxes: light yellow, dark text (owner, 2026-12-20)
-RIGHT_MARGIN = 12                             # without supply / demand labels: the support / resistance labels sit inside their bands (owner, 2026-12-20; was 95-210 px of labels)
+def price_px(top: float) -> int:
+    """Pixels the mouse line's price needs right of the candles (12 px bold, _JS tag), for a chart whose highest price is
+    top; 6 characters at least, for the volume pane's '12.34x' (owner, 2026-12-30: the price is on the right)."""
+    return round(max(len(f"{top * 1.05:.2f}"), 6) * 6.7) + 6
 
 
-def right_margin(sd_zones: list[dict]) -> int:
-    """Pixels right of the candles: room for the supply / demand labels, so they never cover a candle (owner, 2026-12-23)."""
-    return max([RIGHT_MARGIN] + [round(len(short_label(z)) * 5.7) + 12 for z in sd_zones])
+def right_margin(sd_zones: list[dict], top: float) -> int:
+    """Pixels right of the candles: room for the supply / demand labels and the mouse line's price, so they never cover a
+    candle (owner, 2026-12-23). Support / resistance labels sit inside their bands (owner, 2026-12-20)."""
+    return max([price_px(top)] + [round(len(short_label(z)) * 5.7) + 12 for z in sd_zones])
 
 
 def short_label(z: dict) -> str:
@@ -296,7 +300,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         drawn.append({k: layer.to_plotly_json()["layout"].get(k, []) for k in ("shapes", "annotations")})
     fig.update_layout(**drawn[0])
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin([z for p in periods for z in p[1]]), t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin([z for p in periods for z in p[1]], hi), t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=steps[0],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -388,7 +392,7 @@ _JS = r"""
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = Math.min(s.l + s.w + 2, wrap.clientWidth - tag.offsetWidth) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // right of the candles; a narrow margin: at the chart's right edge
+    tag.textContent = txt; tag.style.left = Math.min(s.l + s.w + 2, wrap.clientWidth - tag.offsetWidth) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // right of the candles (price_px keeps room for it)
   });
   gd.addEventListener("mouseleave", hide);
   // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12 months; weekly 1, 2 years; 18 months / 3 years when needed; the last

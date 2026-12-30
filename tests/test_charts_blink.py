@@ -149,7 +149,7 @@ def test_supply_demand_labels_have_their_own_space():
     fig = charts.build_figure(df, "T", [], [zone], {}, False, 800)
     a = fig.layout.annotations[0]
     assert (a.xref, a.x, a.xanchor) == ("paper", 1, "left") and fig.layout.margin.r >= 5.5 * len(a.text)
-    assert charts.build_figure(df, "T", [], [], {}, False, 800).layout.margin.r == charts.RIGHT_MARGIN
+    assert charts.build_figure(df, "T", [], [], {}, False, 800).layout.margin.r == charts.price_px(float(df["High"].max()))
 
 
 def test_the_heading_names_match_the_steps():
@@ -210,7 +210,7 @@ def test_each_period_draws_its_own_zones():
     drawn = fig._levels_ranges["drawn"]
     assert [d["shapes"][0]["y0"] for d in drawn] == [90, 70, 60] and all(d["shapes"][-1]["y0"] == 101.0 for d in drawn)
     assert [pd.Timestamp(d["shapes"][0]["x0"]) >= s[0] for d, s in zip(drawn, fig._levels_ranges["steps"])] == [True] * 3    # a band starts with its period
-    assert fig.layout.shapes[0].y0 == 90 and fig.layout.margin.r > charts.RIGHT_MARGIN                # opens with the first; room for every period's labels
+    assert fig.layout.shapes[0].y0 == 90 and fig.layout.margin.r > charts.price_px(float(df["High"].max()))                # opens with the first; room for every period's labels
     page = charts.chart_html(df, "T", z(90), [], {}, False, 800, more=more)
     data = page.split("ZONES = ", 1)[1].split(", SHOWN = 0;", 1)[0]
     assert [d["shapes"][0]["y0"] for d in json.loads(data)] == [90, 70, 60]
@@ -226,3 +226,10 @@ def test_no_tag_inside_the_script():
     page = charts.chart_div(df, "T", [], [], {}, False, 800, ah=ah, more=[([], [], []), ([], [], [])])
     script = page.split("<script>", 1)[1].rsplit("</script>", 1)[0]
     assert "AH 101.50" in script and not re.search(r"<[/\w!]", script)
+
+
+def test_right_margin_has_room_for_the_mouse_price():
+    """The price at the line's right end never covers a candle, with 5-digit prices too (owner, 2026-12-30)."""
+    assert charts.price_px(9.0) == charts.price_px(600.0) == 46          # "12.34x" in the volume pane needs as much as "600.00"
+    assert charts.price_px(97000.0) >= 9 * 6.7                           # the axis goes a little over the highest price: "101850.00"
+    assert charts.right_margin([], 600.0) == 46
