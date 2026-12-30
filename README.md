@@ -67,7 +67,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   chart's left edge, supply / demand labels in their own space right of the candles (owner, 2026-12-23: they covered the newest ones), textbook labels under (or over) their box's
   left end. That space is as wide as the longest label, 12 px without supply / demand zones; a textbook label may reach into it.
 * **Mouse:** dashed horizontal and vertical lines follow it (the vertical one snaps to the nearest candle); the price
-  shows as plain black text on the left price axis (`N.NNx` in the volume pane). Hover boxes are light yellow.
+  shows as plain black text at the right end of the line (owner, 2026-12-30) (`N.NNx` in the volume pane). Hover boxes are light yellow.
 * **Zoom:** drag to move, scroll to zoom, drag an axis to stretch it. The daily chart opens with 6 months and the weekly with 1 year
   (owner, 2026-12-23), for every ticker entered. Double-click
   or double-tap steps through periods (owner, 2026-12-23; `charts.ZOOM_STEPS`): daily 6 and 12 months (18 when needed) and again, weekly 1 and 2 years (3 when needed) and

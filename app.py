@@ -40,7 +40,7 @@ up days, red for down days; a reversal wick flips the colour, Dojis get no bar. 
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
 6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
 chart it. Zooming out on the price axis makes the chart shorter;
-<i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price on the left axis.</p>
+<i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
             ".lvtitle .lvtip {display: none; position: absolute; left: 0; top: 100%%; z-index: 1000; width: min(760px, 90vw); "

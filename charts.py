@@ -362,7 +362,7 @@ _JS = r"""
   var line = document.createElement("div"), vline = document.createElement("div"), tag = document.createElement("div");
   line.style.cssText = "position:absolute;height:0;border-top:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
   vline.style.cssText = "position:absolute;width:0;border-left:1.5px dashed #111;pointer-events:none;display:none;z-index:50";
-  tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#fff;color:#000;font:600 12px/1.2 sans-serif;padding:1px 2px;white-space:nowrap;text-align:right";   // the price on the price axis, plain black (owner, 2026-12-20)
+  tag.style.cssText = "position:absolute;pointer-events:none;display:none;z-index:51;background:#fff;color:#000;font:600 12px/1.2 sans-serif;padding:1px 2px;white-space:nowrap";   // the price at the line's right end, plain black (owner, 2026-12-30; was on the left axis)
   wrap.appendChild(line); wrap.appendChild(vline); wrap.appendChild(tag);
   function hide(){ line.style.display = vline.style.display = tag.style.display = "none"; }
   gd.addEventListener("mousemove", function(e){
@@ -388,7 +388,7 @@ _JS = r"""
     line.style.display = vline.style.display = tag.style.display = "block";
     line.style.left = s.l + "px"; line.style.width = s.w + "px"; line.style.top = y + "px";
     vline.style.left = vx + "px"; vline.style.top = s.t + "px"; vline.style.height = s.h + "px";
-    tag.textContent = txt; tag.style.left = Math.max(0, s.l - tag.offsetWidth - 3) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // on the axis, beside its prices
+    tag.textContent = txt; tag.style.left = Math.min(s.l + s.w + 2, wrap.clientWidth - tag.offsetWidth) + "px"; tag.style.top = (y - tag.offsetHeight / 2) + "px";   // right of the candles; a narrow margin: at the chart's right edge
   });
   gd.addEventListener("mouseleave", hide);
   // double tap / double click (owner, 2026-12-23): the next step of XS (daily 6, 12 months; weekly 1, 2 years; 18 months / 3 years when needed; the last
