@@ -211,3 +211,9 @@ def test_marks_go_to_the_page_and_with_every_refresh():
     df, mark = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2)), [dict(name="D.ST", price=104.5)]
     script = intraday.chart_div(df, "NVDA", [], marks=mark)
     assert '"D.ST", "price": 104.5' in script and intraday.live_update(df, "NVDA", mark)["marks"] == mark and intraday.live_update(df, "NVDA")["marks"] == []
+
+
+def test_the_week_is_over_on_its_last_trading_day():
+    at = lambda d: datetime.fromisoformat(d + "T12:00").replace(tzinfo=intraday.NY)
+    over = ["2026-12-31", "2027-01-01", "2027-01-03", "2026-11-27", "2027-03-25", "2026-12-18"]      # before New Year's Day, that day, the Sunday, a half Friday, before Good Friday, a Friday
+    assert [d for d in over if not intraday.week_over(at(d))] == [] and not any(intraday.week_over(at(d)) for d in ("2026-12-30", "2027-01-04", "2026-12-17", "2027-03-24"))

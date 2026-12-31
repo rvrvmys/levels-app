@@ -94,6 +94,10 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
     go apart, a thin line leads to the level. Filled tags (`app.daily_marks`): **D.ST**, the daily Supertrend, green while the newest price is
     over it, red under it, and the nearest daily average above and the nearest below the price in their colors. One beyond the prices on
     screen has its tag at that edge with an arrow. Auto refresh moves, picks and colors the tags; the zones change with Show charts.
+  - **W.** levels (owner, 2026-12-31): on the week's last trading day (a Friday, or the day before a holiday Friday) and until the next week
+    begins (`intraday.week_over`), also the weekly chart's nearest standing zone above and below the price, of any kind, 1 year first, then its
+    longer periods (`weekly_bands`; bold names), and its nearest average above and below (`near_averages`; white tags with a colored edge).
+    Off the screen both stand at that edge with an arrow.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
     Yahoo's hourly candles before those (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).
