@@ -254,8 +254,27 @@ def test_todays_spx_and_vix_candle_is_tradiers(monkeypatch):
         out = quotes.today_candle(ticker, yahoo, now)
         assert asked.pop() == symbol and list(out.iloc[-1]) == [7314.37, 7322.6, 7280.3, 7295.25, 1.5e8]
         assert out.iloc[0].equals(yahoo.iloc[0])
+    early = now.replace(hour=9, minute=20)
+    assert len(quotes.today_candle("^SPX", yahoo, early)) == 1 and not asked                       # no S&P 500 candle before the open
+    assert quotes.today_candle("^VIX", yahoo, early)["Close"].iloc[-1] == 7295.25 and asked.pop() == "VIX"      # the VIX moves from 3:15 AM
     assert quotes.today_candle("^NDX", yahoo, now)["Close"].iloc[-1] == 7286.62 and not asked      # Yahoo's, as before
 
 
 def test_an_index_can_be_typed_without_its_caret():
     assert [quotes.yahoo_ticker(t) for t in (" spx", "VIX", "^GSPC", "ndx", "nvda ")] == ["^SPX", "^VIX", "^GSPC", "^NDX", "NVDA"]
+
+
+def test_spx_is_yahoos_when_tradier_has_nothing_usable(monkeypatch):
+    """No answer, yesterday's quote, or one without open / high / low (as in the evening): Yahoo's candle stays."""
+    now = datetime(2026, 12, 31, 10, 30, tzinfo=quotes.NY)
+    monkeypatch.setenv("TRADIER_TOKEN", "x")
+    yahoo = pd.DataFrame({"Open": [7397.0, 7314.0], "High": [7401.0, 7322.0], "Low": [7300.0, 7281.0], "Close": [7331.44, 7286.62],
+                          "Volume": [4e9, 1.5e8]}, index=pd.DatetimeIndex(["2026-12-30", "2026-12-31"]))
+    whole = {"symbol": "SPX", "last": 7295.25, "open": 7314.37, "high": 7322.6, "low": 7280.3, "trade_date": int(now.timestamp() * 1000)}
+    for q in (None, {**whole, "trade_date": whole["trade_date"] - 86_400_000}, {**whole, "open": None, "high": None, "low": None}):
+        def get(*a, **k):
+            if q is None:
+                raise OSError("down")
+            return json.dumps({"quotes": {"quote": q}}), {}
+        monkeypatch.setattr(pricefeed, "_get", get)
+        assert quotes.today_candle("^SPX", yahoo, now).equals(yahoo)

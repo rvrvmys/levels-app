@@ -125,8 +125,9 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
     session = now.date()
     df = daily.copy()
     last_day = df.index[-1].date() if len(df) else None
-    begun = now >= now.replace(hour=9, minute=30, second=0, microsecond=0) or not pricefeed.tradier_symbol(ticker)
-    # a US stock has no candle of today before the open, whatever a source says; coins, futures and foreign tickers do
+    begun = now >= now.replace(hour=9, minute=30, second=0, microsecond=0) or not (
+        pricefeed.tradier_symbol(ticker) or INDEX_AT_TRADIER.get(ticker) == "SPX")
+    # a US stock or the S&P 500 has no candle of today before the open, whatever a source says; coins, futures, foreign tickers and the VIX do
     if not begun and last_day == session:
         df = df[df.index < pd.Timestamp(session)]
         last_day = df.index[-1].date() if len(df) else None
