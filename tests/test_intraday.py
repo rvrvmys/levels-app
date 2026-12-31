@@ -89,7 +89,7 @@ def test_the_page_piece_and_the_refresh():
     df = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2))
     html = intraday.chart_div(df, "NVDA", [dict(low=99, high=101, color="#D32F2F", label="Supply 99.00–101.00", since=pd.Timestamp("2026-12-31"), blink=True)])
     script = html.split("<script>")[1].split("</script>")[0]
-    assert "<br" not in script and "<span" not in script and "NaN" not in script and '"x0": 78' in script              # st.html drops a script with a tag in it
+    assert "<br" not in script and "<span" not in script and "NaN" not in script              # st.html drops a script with a tag in it
     u = intraday.live_update(df, "NVDA")
     assert u["base"] == 78 and len(u["c"]) == 2 == len(u["lines"]["VWAP"]) and u["min"] == [510, 515] and u["day"][0] == "Dec 31"      # 8:30 Central
     assert "8:35 AM" in u["text"][1] and "+0.00%" in u["text"][1]
@@ -161,7 +161,7 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     whole, notes = intraday.longer("NVDA", past, now=AT(31, 11))
     assert notes == [] and sorted(set(whole.index.date)) == days[:-1] and len(asked) == 2 and asked[1][1] <= lost <= asked[1][2] and not whole.index.duplicated().any()
     f = intraday.frame("NVDA", df, _day("2026-12-31", 2), minutes=240)
-    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240, "days": (21, 63, 126)} and f["SMA(50)"].notna().all() and f["VWAP"].isna().all()
+    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240, "days": (21, 63, 126)} and f["SMA(200)"].notna().all() and f["VWAP"].isna().all()
     u = intraday.live_update(f, "NVDA")
     assert u["key"] == "NVDA 4 hour" and len(u["c"]) == 1 and "4 hours" in intraday.chart_div(f, "NVDA", [])
     monkeypatch.setattr(intraday, "yahoo", lambda *a: (_ for _ in ()).throw(OSError("down")))
@@ -184,3 +184,30 @@ def test_the_four_hour_candle_changes_at_half_past_one(monkeypatch):
     past = pd.concat([_day(d) for d in intraday.sessions(AT(31, 11), 25)[:-1]])
     u = [intraday.live_update(intraday.frame("NVDA", past, _day("2026-12-31", n), minutes=240), "NVDA") for n in (1, 48, 49)]
     assert [len(x["c"]) for x in u] == [1, 1, 2] and len({(x["base"], x["first"], x["key"]) for x in u}) == 1 and u[2]["min"] == [510, 750]      # 8:30, 12:30 Central
+
+
+def test_the_supertrend_is_the_daily_charts():
+    import charts
+    rng = pd.Series(range(400)).map(lambda i: 100 + 8 * __import__("math").sin(i / 23) + (i * 37 % 11) / 10)
+    df = pd.DataFrame({"Open": rng, "High": rng + 1, "Low": rng - 1, "Close": rng + 0.3})
+    a, b = intraday.supertrend(df), charts.supertrend(df)
+    assert a.equals(b) and set(a["trend"].dropna()) == {1, -1}
+
+
+def test_older_days_come_from_yahoo_for_the_long_averages(monkeypatch):
+    days = intraday.sessions(AT(31, 11), intraday.WARM_DAYS)[:-1]
+    full = lambda d: 42 if d in (date(2026, 12, 24), date(2026, 11, 27)) else 78
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(pd.concat([_day(d, full(d)) for d in days[-24:]])))
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d, 9 if d == days[3] else full(d), price=50.0) for d in days]).drop(columns="Vwap"))
+    df, notes = intraday.history("NVDA", "NVDA", "x", AT(31, 11))
+    assert notes == [] and sorted(set(df.index.date)) == [d for d in days if d != days[3]]                      # nine candles are no day
+    assert {d for d in days if (df["Open"][df.index.date == d] == 100.0).any()} == set(days[-24:])
+    for minutes in (5, 15, 30):
+        f = intraday.frame("NVDA", df, _day("2026-12-31", 3), minutes=minutes)
+        assert f["SMA(200)"].notna().all() and f["EMA(21)"].notna().all() and (f["Supertrend bull"].notna() | f["Supertrend bear"].notna()).all()
+
+
+def test_marks_go_to_the_page_and_with_every_refresh():
+    df, mark = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2)), [dict(name="D.ST", price=104.5)]
+    script = intraday.chart_div(df, "NVDA", [], marks=mark)
+    assert '"D.ST", "price": 104.5' in script and intraday.live_update(df, "NVDA", mark)["marks"] == mark and intraday.live_update(df, "NVDA")["marks"] == []

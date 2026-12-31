@@ -96,7 +96,7 @@ def test_a_textbook_label_stays_in_view_when_its_zone_is_older_than_the_period()
 def test_the_intraday_chart_takes_the_nearest_daily_levels():
     """Owner, 2026-12-31: two supply, two demand, then one each of textbook supply, textbook demand, resistance and support."""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8"))
-    part = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "as_bands") or (isinstance(n, ast.Assign) and n.targets[0].id == "FIVE_ZONES" if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) else False)]
+    part = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "as_bands") or (isinstance(n, ast.Assign) and n.targets[0].id in ("FIVE_ZONES", "FIVE_NAMES") if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) else False)]
     space = dict(charts=charts)
     exec(compile(ast.Module(part, []), "app.py", "exec"), space)
     sr = [dict(type=t, low=a, high=a + 1, label=f"{t} {a}") for t, a in (("Resistance", 130), ("Resistance", 120), ("Support", 80), ("Support", 90))]
@@ -106,6 +106,19 @@ def test_the_intraday_chart_takes_the_nearest_daily_levels():
     out = space["as_bands"](sr, sd, txt, 100.0)
     assert [z["low"] for z in out] == [103, 110, 95, 70, 115, 85, 120, 90]      # the demand at 101 is broken: standing ones first
     assert [z.get("dash") for z in out] == ["solid", "solid", "solid", "solid", "dot", "dot", None, None] and [bool(z.get("fill")) for z in out] == [False] * 6 + [True] * 2
+    assert [z["label"].split()[0] for z in out] == ["D.Supply"] * 2 + ["D.Demand"] * 2 + ["D.Txt"] * 2 + ["D.Resist", "D.Support"]
     few = space["as_bands"]([], sd[4:], [], 100.0)                                   # only one stands: the broken one fills the other place
     assert [(z["low"], z["dash"], z["blink"], z["width"]) for z in few] == [(95, "solid", False, 1.4), (101, "dash", True, 2)]
     assert space["as_bands"]([], sd[:1], [], 100.0)[0]["low"] == 125 and space["as_bands"]([], [], [], 100.0) == []      # a box switched off
+
+
+def test_daily_marks_are_the_supertrend_and_the_nearest_average_each_side():
+    tree = ast.parse((Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8"))
+    space = {"charts": charts}
+    exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "daily_marks"], []), "app", "exec"), space)
+    shown = pd.DataFrame({"Close": [90.0, 100.0], "ST": [80.0, 95.004]})
+    line = lambda v: pd.Series([1.0, v])
+    marks = space["daily_marks"](shown, {"EMA(9)": line(99.0), 21: line(97.0), 35: line(104.0), 50: line(110.0), 200: line(float("nan"))})
+    assert [(m["name"], m["price"], "color" in m) for m in marks] == [("D.ST", 95.0, False), ("D.SMA(35)", 104.0, True), ("D.EMA(9)", 99.0, True)]
+    top = space["daily_marks"](shown.assign(ST=float("nan")), {"EMA(9)": line(99.0), 21: line(97.0)})
+    assert [m["name"] for m in top] == ["D.EMA(9)"]                                  # a price over all of them has none above

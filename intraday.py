@@ -4,7 +4,7 @@ It knows nothing of the page it is on (no Streamlit, no other file of the levels
 to pricefeed.py. Three steps:
 
     past, notes = history(ticker, symbol, token)              # finished days: keep them (they do not change)
-    df = frame(ticker, past, today(ticker, symbol, token), minutes=15)      # 5, 15, 30 or 240; with EMA 9, SMA 21, SMA 50 and VWAP
+    df = frame(ticker, past, today(ticker, symbol, token), minutes=15)      # 5, 15, 30 or 240; with EMA 9, EMA 21, SMA 50, SMA 200, VWAP and Supertrend(10, 4)
     html = chart_div(df, "NVDA", zones)                       # a piece of the page; live_update(df, "NVDA") for a refresh in place
 
 The 4-hour chart goes further back: past = longer(ticker, past)[0] first (Yahoo's hourly candles; Tradier has none that old).
@@ -26,12 +26,14 @@ KINDS = {5: dict(head="5 min", title="5 minutes", days=(2, 5, 10), names=("2 day
          15: dict(head="15 min", title="15 minutes", days=(5, 10, 20), names=("5 days", "10 days", "20 days")),       # double click shows, the last is the whole chart
          30: dict(head="30 min", title="30 minutes", days=(10, 20), names=("10 days", "20 days")),
          240: dict(head="4 hour", title="4 hours", days=(21, 63, 126), names=("1 month", "3 months", "6 months"))}
-FINE_DAYS = 25                                 # 5-minute candles kept: 20 days and five for the SMA 50 of 30-minute ones (Tradier has about 40 calendar days)
-LONG_DAYS = 126 + 28                           # for the 4-hour chart: 6 months and what its SMA 50 needs
+FINE_DAYS = 25                                 # 5-minute candles kept: the 20 days shown and five more (Tradier has about 40 calendar days)
+WARM_DAYS = 38                                 # with Yahoo's before them, for the SMA 200 of 15 and 30-minute candles (Yahoo has 5-minute ones for 60 calendar days)
+LONG_DAYS = 126 + 104                          # for the 4-hour chart: 6 months and what its SMA 200 needs
 ROUND_CLOCK = {240: (30, 91, 182)}             # the same months for what also trades at weekends (coins), counted in its days
 FIELDS = list(pricefeed.FIELDS)
 EMPTY = pd.DataFrame(columns=FIELDS, index=pd.DatetimeIndex([], tz=NY), dtype=float)
-LINES = {"EMA(9)": "#81C784", "SMA(21)": "#9C4DCC", "SMA(50)": "#000000", "VWAP": "#FB8C00"}
+LINES = {"EMA(9)": "#81C784", "EMA(21)": "#9C4DCC", "SMA(50)": "#000000", "SMA(200)": "#64B5F6", "VWAP": "#FB8C00",
+         "Supertrend bull": "#43A047", "Supertrend bear": "#B71C1C"}
 UP, DOWN, GREEN, RED = "#26A69A", "#EF5350", "#2E9E4F", "#E04646"
 HEAD = "Intraday"                              # the name live_update's answer goes by on the page (window.__lvLive)
 
@@ -88,7 +90,7 @@ def tradier(symbol: str, first: date, last: date, token: str) -> pd.DataFrame:
 
 
 def history(ticker: str, symbol: str | None, token: str | None, now: datetime | None = None) -> tuple[pd.DataFrame, list[str]]:
-    """(the finished days' candles: FINE_DAYS; what the page should say). Tradier's, as Yahoo's
+    """(the finished days' candles: FINE_DAYS, and Yahoo's up to WARM_DAYS before them for the averages; what the page should say). Tradier's, as Yahoo's
     5-minute volumes are now and then far off (NVDA 12/30/2026: 81 million in one candle), which bends the VWAP. Every trading day is
     checked: one Tradier lacks comes from Yahoo. Raises when there is nothing at all."""
     now = now or datetime.now(NY)
@@ -102,7 +104,7 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
             pass
     size = lambda d: (pricefeed.session_close(d) - datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY)) // timedelta(minutes=5)
     count = lambda x: x.groupby(x.index.date).size().to_dict() if len(x) else {}
-    have = count(df)
+    have, more = count(df), None
     short = [d for d in days if have.get(d, 0) < 0.9 * size(d)]      # missing, or with holes (a stock that seldom trades has them too)
     if not regular or short:
         try:
@@ -121,10 +123,18 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
                 notes.append("Intraday: Tradier did not answer, the finished days are Yahoo's (Show charts asks again)")
             else:
                 notes += [f"Intraday: {d:%m/%d} is not {'whole ' if have.get(d) else ''}at Tradier, from Yahoo" for d in short if d in take and symbol and token]
-            df, more = df[~pd.Index(df.index.date).isin(take)], more[pd.Index(more.index.date).isin(take)]
+            df, fill = df[~pd.Index(df.index.date).isin(take)], more[pd.Index(more.index.date).isin(take)]
         else:
-            more = more[more.index.date < now.date()]
-        df = pd.concat([d for d in (df, more) if len(d)] or [EMPTY]).sort_index()
+            fill = more[more.index.date < now.date()]
+        df = pd.concat([d for d in (df, fill) if len(d)] or [EMPTY]).sort_index()
+    if regular and len(df):                                      # days before those, only for the averages (and the 4-hour chart)
+        try:
+            more = _regular(yahoo(ticker, "59d")) if more is None else more
+            first, there = min(df.index.date), count(more)
+            older = [d for d in sessions(now, WARM_DAYS) if d < first and there.get(d, 0) >= 0.6 * size(d)]
+            df = pd.concat([d for d in (more[pd.Index(more.index.date).isin(older)], df) if len(d)])
+        except Exception:  # noqa: BLE001                         # the long averages begin later then
+            pass
     if df.empty:
         raise ValueError(f"no intraday candles for {ticker}")
     return df, notes
@@ -154,11 +164,12 @@ def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime 
                 pass
             count = more.groupby(more.index.date).size().to_dict() if len(more) else {}
         there = {d for d in days if count.get(d, 0) >= 0.6 * size(d)}      # (a few of a day's hours are no day: its daily bar is right)
-        gone = [d for d in days if d not in there and d > min(there, default=d)]
+        have = there | set(past.index.date)
+        gone = [d for d in sessions(now, LONG_DAYS) if min(have) < d < max(have) and d not in have]
         more = more[pd.Index(more.index.date).isin(there)]
         notes = [f"4 hour: no whole hourly candles for {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, one candle for the whole day there"] if gone else []
     else:
-        more, notes = more[more.index.date >= now.date() - timedelta(days=ROUND_CLOCK[240][-1] + 14)], []
+        more, notes = more[more.index.date >= now.date() - timedelta(days=ROUND_CLOCK[240][-1] + 90)], []
     return pd.concat([d for d in (more, past) if len(d)]).sort_index(), notes
 
 
@@ -225,6 +236,36 @@ def as_daily(df: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
     return df.assign(**{c: (df[c] * f).clip(floor, top) if c != "Vwap" else df[c] * f for c in prices}, Volume=df["Volume"].where((f - 1).abs() < 0.1, df["Volume"] / f))      # (a split changes the volumes)
 
 
+def supertrend(df: pd.DataFrame, period: int = 10, multiplier: float = 4.0) -> pd.DataFrame:
+    """TradingView's Supertrend (ATR = RMA of the true range), the same as the daily chart's (charts.py, stdist's core.supertrend): columns supertrend and
+    trend (1 bull, -1 bear), NaN for the first `period` bars."""
+    high, low, close = df["High"].to_numpy(float), df["Low"].to_numpy(float), df["Close"].to_numpy(float)
+    pc = df["Close"].shift()
+    tr = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / period, adjust=False).mean().to_numpy()
+    hl2 = (high + low) / 2
+    n = len(close)
+    up, dn, trend, line = [0.0] * n, [0.0] * n, [1] * n, [float("nan")] * n
+    for i in range(n):
+        up[i], dn[i] = hl2[i] - multiplier * atr[i], hl2[i] + multiplier * atr[i]
+        if i == 0:
+            line[i] = up[i]
+            continue
+        if close[i - 1] > up[i - 1]:
+            up[i] = max(up[i], up[i - 1])
+        if close[i - 1] < dn[i - 1]:
+            dn[i] = min(dn[i], dn[i - 1])
+        trend[i] = trend[i - 1]
+        if trend[i] == -1 and close[i] > dn[i - 1]:
+            trend[i] = 1
+        elif trend[i] == 1 and close[i] < up[i - 1]:
+            trend[i] = -1
+        line[i] = up[i] if trend[i] == 1 else dn[i]
+    out = pd.DataFrame({"supertrend": line, "trend": trend}, index=df.index)
+    out.iloc[:period] = float("nan")
+    return out
+
+
 def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
@@ -242,8 +283,10 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     past, now_day, show = bars(past, minutes, regular), bars(now_day, minutes, regular), KINDS[minutes]["days"] if regular else ROUND_CLOCK.get(minutes, KINDS[minutes]["days"])
     df = pd.concat([d for d in (past, now_day) if len(d)])
     c, days = df["Close"], pd.Series(df.index.date, index=df.index)
-    df = df.assign(**{"EMA(9)": c.ewm(span=9, adjust=False).mean(), "SMA(21)": c.rolling(21).mean(), "SMA(50)": c.rolling(50).mean(),
+    df = df.assign(**{"EMA(9)": c.ewm(span=9, adjust=False).mean(), "EMA(21)": c.ewm(span=21, adjust=False).mean(), "SMA(50)": c.rolling(50).mean(), "SMA(200)": c.rolling(200).mean(),
                       "VWAP": float("nan") if minutes >= 240 or ticker.startswith("^") or ticker.endswith("-USD") else vwap(df)})      # (with two candles a day it says nothing; an index has no volume of its own, Yahoo's for coins jumps about)
+    trend = supertrend(df)
+    df = df.assign(**{f"Supertrend {side}": trend["supertrend"].where(trend["trend"] == n) for side, n in (("bull", 1), ("bear", -1))})
     last = c.groupby(df.index.date).last()
     official = {} if closes is None else {pd.Timestamp(d).date(): float(v) for d, v in closes.items() if v == v}
     order = list(last.index)
@@ -282,25 +325,28 @@ def _key(df: pd.DataFrame, name: str) -> str:
     return f"{name} {KINDS[df.attrs['minutes']]['head']}"
 
 
-def live_update(df: pd.DataFrame, name: str) -> dict:
-    """What a refresh sends to the chart on the page: today's candles. name: as given to chart_div. The page: window.__lvLive[HEAD](answer);
+def live_update(df: pd.DataFrame, name: str, marks: list[dict] | None = None) -> dict:
+    """What a refresh sends to the chart on the page: today's candles, and the marks where they are now. name: as given to chart_div. The page: window.__lvLive[HEAD](answer);
     False when the chart is another ticker's or kind, or began on another day."""
     base = df.attrs["base"]
-    return {"key": _key(df, name), "base": base, "first": df.index[0].isoformat(), **_series(df.iloc[base:])}
+    return {"key": _key(df, name), "base": base, "first": df.index[0].isoformat(), "marks": marks or [], **_series(df.iloc[base:])}
 
 
 def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560, heading: str | None = None, lib_url: str | None = None,
-              dom_id: str = "chart-intraday") -> str:
+              dom_id: str = "chart-intraday", marks: list[dict] | None = None) -> str:
     """The chart as a piece of the page (st.html with JavaScript, or any page). name: the ticker. heading: the CSS selector of an element whose text says the
-    period shown. plotly.js loads once, shared with the other charts of the page (lib_url: another copy, for tests)."""
+    period shown. plotly.js loads once, shared with the other charts of the page (lib_url: another copy, for tests).
+    zones: the levels to show, dicts low, high, color, label, full (its hover), fill, dash, blink, width. marks: price levels, dicts name, price,
+    color (without one: green while the newest price is over it, red under it). Both stand in a strip right of the candles, a mark as a
+    filled tag; one outside the prices on screen has its tag at that edge, with an arrow (a zone out there does not show)."""
     from plotly.offline import get_plotlyjs_version
     kind = KINDS[df.attrs["minutes"]]
-    since = lambda z: next((i for i, t in enumerate(df.index) if t.date() >= pd.Timestamp(z["since"]).date()), len(df)) if z.get("since") is not None else -1000
-    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width")}, "x0": since(z)} for z in zones]
-    right = max([58] + [round(len(z["label"] or "") * 5.7) + 12 for z in bands if not z["fill"]])
+    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width")}} for z in zones]
+    names = [round(len(z["label"] or "") * 5.7) + 12 for z in bands] + [round(len(f"{m['name']} {m['price']:.2f} ^") * 6.9) + 14 for m in marks or []]
+    right = max([58] + [STRIP + 12 + n for n in names])
     run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
-                     zones=_json(bands), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
-                     height=int(height), right=right, head=json.dumps(HEAD), heading=json.dumps(heading))
+                     zones=_json(bands), marks=_json(marks or []), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
+                     height=int(height), right=right, strip=STRIP, head=json.dumps(HEAD), heading=json.dumps(heading))
     cdn = lib_url or f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
     loader = ("(function(){ function run(){ " + run + " }\n"
               "  if (window.Plotly) { run(); return; }\n"
@@ -312,8 +358,9 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
     return f"<div style='position:relative'><div id='{dom_id}' style='height:{int(height)}px;width:100%'></div></div><script>{loader}</script>"
 
 
+STRIP = 60                                      # pixels right of the candles for the short lines of the daily levels (owner, 2026-12-31)
 _JS = r"""
-  var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s;
+  var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s, MARKS = %(marks)s;
   var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, busy = false;
   if (!gd) return;
   function N(){ return S.c.length; }
@@ -347,27 +394,51 @@ _JS = r"""
     }
     return {"xaxis.tickvals": vals, "xaxis.ticktext": text};
   }
-  // each zone's label stays in view while a part of the zone is: filled bands inside at the left, the others right of the candles
+  // the daily chart's levels stand in a strip right of the candles, over which nothing is drawn: a short line or box at the level, then its
+  // name; names that would meet go apart, a thin line leads from each to its level
+  var STRIP = %(strip)s, LEAD = 12;
+  function short(kind, y, more){ return Object.assign({xref: "paper", xsizemode: "pixel", xanchor: 1, yref: "y"}, kind, y, more); }
+  function tone(m){ return m.color ? m.color : S.c[N() - 1] >= m.price ? COLORS["Supertrend bull"] : COLORS["Supertrend bear"]; }
+  function ink(c){ return 0.3 * parseInt(c.slice(1, 3), 16) + 0.59 * parseInt(c.slice(3, 5), 16) + 0.11 * parseInt(c.slice(5, 7), 16) > 140 ? "#111" : "#fff"; }   // readable on a tag of that color
   function labels(y){
+    ZONES.forEach(function(z){ z.at = null; });
     var seen = ZONES.filter(function(z){ return z.label && z.low < y[1] && z.high > y[0]; });
-    seen.forEach(function(z){ z.at = (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2; });
-    var gap = 14 * (y[1] - y[0]) / Math.max(100, %(height)s - 120), side = seen.filter(function(z){ return !z.fill; }).sort(function(u, v){ return v.at - u.at; });
-    side.forEach(function(z, i){ if (i) z.at = Math.min(z.at, side[i - 1].at - gap); });      // zones close together: their labels go apart, 14 pixels each
-    for (var i = side.length - 1, low = y[0] + gap / 2; i >= 0 && side[i].at < low; i--, low += gap) side[i].at = low;
+    seen.forEach(function(z){ z.at = z.mid = (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2; });
+    MARKS.forEach(function(m){ m.at = m.edge = Math.min(Math.max(m.price, y[0]), y[1]); });                 // a mark beyond the prices on screen: its tag at that edge
+    var px = (y[1] - y[0]) / Math.max(100, %(height)s - 120);
+    var side = seen.concat(MARKS).sort(function(u, v){ return v.at - u.at || (v.price || 0) - (u.price || 0); });
+    function apart(u, v){ return (u.price && v.price ? 20 : u.price || v.price ? 17 : 14) * px; }
+    side.forEach(function(z, i){ z.at = i ? Math.min(z.at, side[i - 1].at - apart(z, side[i - 1])) : Math.min(z.at, y[1] - (z.price ? 9 * px : 0)); });   // close together: they go apart
+    for (var i = side.length - 1, low = y[0] + 8 * px; i >= 0 && side[i].at < low; i--){ side[i].at = low; if (i) low += apart(side[i], side[i - 1]); }
     return seen.map(function(z){
       var mid = z.at;
-      return {x: z.fill ? 0.003 : 1, xref: "paper", xanchor: "left", xshift: z.fill ? 0 : 2, y: mid, yref: "y", yanchor: "middle", showarrow: false, text: z.label,
-              font: {size: 10, color: z.fill ? "#222" : z.color}, bgcolor: "rgba(255,255,255,0.7)", hovertext: z.full || z.label,
+      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: mid, yref: "y", yanchor: "middle", showarrow: false, text: z.label,
+              font: {size: 10, color: z.color}, hovertext: z.full || z.label,
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
-    });
+    }).concat(MARKS.map(function(m){
+      var c = tone(m), now = S.c[N() - 1], off = (m.price / now - 1) * 100;
+      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: m.at, yref: "y", yanchor: "middle", showarrow: false, borderpad: 2, bgcolor: c, font: {size: 11, color: ink(c), weight: 700},
+              text: m.name + " " + m.price.toFixed(2) + (m.price > y[1] ? " \u2191" : m.price < y[0] ? " \u2193" : ""),
+              hovertext: m.name + " " + m.price.toFixed(2) + ", " + Math.abs(off).toFixed(1) + "%% " + (off > 0 ? "above" : "below") + " the price",
+              hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
+    }));
   }
-  function shapes(){
-    return ZONES.map(function(z){
+  function shapes(){                                                  // after labels(), which says where the names stand
+    function lead(level, at, c){ return short({type: "line", x0: STRIP, x1: STRIP + LEAD}, {y0: level, y1: at}, {line: {color: c, width: 1}}); }
+    var out = [];
+    ZONES.forEach(function(z){
+      if (z.at === null) return;
       var c = z.color, n = parseInt(c.slice(1), 16);
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
-      return {type: "rect", xref: "x", yref: "y", x0: z.x0, x1: 1e5, y0: z.low, y1: z.high, layer: "below", opacity: z.fill ? 0.12 : 1,
-              fillcolor: z.fill ? z.color : "rgba(0,0,0,0)", line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}};
-    }).concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)
+      out.push(short({type: "rect", x0: 2, x1: STRIP}, {y0: z.low, y1: z.high}, {opacity: z.fill ? 0.3 : 1, fillcolor: z.fill ? z.color : "rgba(0,0,0,0)",
+                                                                              line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}}));
+      out.push(lead(z.mid, z.at, z.color));
+    });
+    MARKS.forEach(function(m){
+      if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}));
+      out.push(lead(m.edge, m.at, tone(m)));
+    });
+    return out.concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)
       return {type: "line", xref: "x", yref: "paper", x0: i - 0.5, x1: i - 0.5, y0: 0, y1: 1, layer: "below", line: {color: "rgba(0,0,0,0.25)", width: 1, dash: "dot"}};
     }));
   }
@@ -393,14 +464,14 @@ _JS = r"""
     var text = %(title)s + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;
   }
-  function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y)}, ticks(a, b)); }
+  function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y), "shapes": shapes()}, ticks(a, b)); }
   function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
   var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: %(right)s, t: 80, b: 40},
     xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
     yaxis: {range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
-    shapes: shapes(), annotations: labels(y0), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
+    annotations: labels(y0), shapes: shapes(), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
     hoverlabel: {font: {size: 12, color: "#222"}, bgcolor: "#FFF9C4", bordercolor: "#B8A200"}};
   Plotly.newPlot(gd, traces(), layout, {scrollZoom: true, displaylogo: false, doubleClick: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"]});
   heading(a0, end());
@@ -424,19 +495,19 @@ _JS = r"""
   // the 30-second check: today's candles are replaced, new ones come at the right end; the zoom stays
   (window.__lvLive = window.__lvLive || {})[%(head)s] = function(u){
     if (!document.body.contains(gd) || !gd._fullLayout || u.key !== KEY || u.base !== BASE || u.first !== FIRST || !u.c.length) return false;
-    var x = gd._fullLayout.xaxis.range.slice(), y = gd._fullLayout.yaxis.range.slice(), was = fitY(x[0], x[1]), tol = (was[1] - was[0]) * 0.01, before = N(), days = starts().length;
+    var x = gd._fullLayout.xaxis.range.slice(), y = gd._fullLayout.yaxis.range.slice(), was = fitY(x[0], x[1]), tol = (was[1] - was[0]) * 0.01, before = N();
     var fitted = Math.abs(y[0] - was[0]) < tol && Math.abs(y[1] - was[1]) < tol, step = steps().findIndex(function(s){ return near(x[0], s[0]) && near(x[1], end()); });
     function join(o, n){ return o.slice(0, BASE).concat(n); }
     var fresh = {lines: {}};
     ["o", "h", "l", "c", "text", "day", "min"].forEach(function(k){ fresh[k] = join(S[k], u[k]); });
     Object.keys(COLORS).forEach(function(k){ fresh.lines[k] = join(S.lines[k], u.lines[k]); });
     if (fresh.c.length < before) return false;                      // an answer with fewer candles than shown: not a better one
-    S = fresh;
+    S = fresh; MARKS = u.marks;
     if (step >= 0) x = [steps()[step][0], end()];                   // the same period, with the new candle
     else if (x[1] >= before - 1) { x[0] += N() - before; x[1] += N() - before; }      // zoomed in at the right end: moves along
     if (fitted) y = fitY(x[0], x[1]);
     var lay = Object.assign({}, gd.layout, {annotations: labels(y), xaxis: Object.assign({}, gd.layout.xaxis, {range: x}), yaxis: Object.assign({}, gd.layout.yaxis, {range: y})}), t = ticks(x[0], x[1]);
-    if (starts().length !== days) lay.shapes = shapes();
+    lay.shapes = shapes();                                          // (a mark may have moved or changed its color)
     lay.xaxis.tickvals = t["xaxis.tickvals"]; lay.xaxis.ticktext = t["xaxis.ticktext"];
     busy = true; var done = function(){ busy = false; };
     Plotly.react(gd, traces(), lay).then(done, done); heading(x[0], x[1]);

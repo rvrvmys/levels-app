@@ -85,15 +85,22 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
 * **Intraday** (dropdown, off at first; owner, 2026-12-31): 5 min, 15 min, 30 min or 4 hour candles in a chart over the daily one. Regular
   hours, Central time, candles side by side with no gap for nights or weekends. A double click shows more: 5 min 2 / 5 / 10 days, 15 min
   5 / 10 / 20 days, 30 min 10 / 20 days, 4 hour 1 / 3 / 6 months (two candles a day, 8:30 to 12:30 and 12:30 to 3:00, as TradingView). EMA 9,
-  SMA 21, SMA 50 of the chosen candles and VWAP (from each day's open; none on 4 hour, for an index or a coin), with the daily chart's
+  EMA 21, SMA 50, SMA 200 and Supertrend(10, 4) of the chosen candles (owner, 2026-12-31) and VWAP (from each day's open; none on 4 hour, for an index or a coin), with the daily chart's
   levels nearest to the price (owner, 2026-12-31): two supply, two demand, one textbook supply, one
   textbook demand, one support, one resistance; one broken today only where standing ones do not fill the places (`FIVE_ZONES` in
   `app.py`). One outside the prices on screen does not show; labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
+  - The daily chart's levels (owner, 2026-12-31) stand in a strip right of the candles (`STRIP`, 60 px), nothing over the candles: a short line
+    or box at the level, then its name with **D.** for daily (D.Supply, D.Demand, D.Txt supply, D.Resist, D.Support); names that would meet
+    go apart, a thin line leads to the level. Filled tags (`app.daily_marks`): **D.ST**, the daily Supertrend, green while the newest price is
+    over it, red under it, and the nearest daily average above and the nearest below the price in their colors. One beyond the prices on
+    screen has its tag at that edge with an arrow. Auto refresh moves, picks and colors the tags; the zones change with Show charts.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
-    Yahoo's hourly candles before the last 25 days (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).
+    Yahoo's hourly candles before those (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).
   - Finished days are put on the dividend- and split-adjusted scale of the daily bars, and no candle goes past its day's high or low
     (`as_daily`), so that they fit the zones; Yahoo's older hourly candles have false spikes now and then.
+  - SMA 200 needs 200 candles before the first one shown: Yahoo's 5-minute ones before Tradier's 25 days (`WARM_DAYS` 38 in all), and for
+    4 hour 11 months of days (`LONG_DAYS`). A new listing's line begins where it has 200.
   - Auto refresh replaces today's candles and adds new ones, the zoom stays.
   - **All of it is `intraday.py`**, which needs only `pricefeed.py` and plotly, no Streamlit: another app copies the file and calls `history`,
     `today`, `frame`, `chart_div` (its first lines say how). `app.py` keeps the cached answers and turns zones into its plain bands (`as_bands`).

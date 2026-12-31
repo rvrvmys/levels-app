@@ -37,7 +37,10 @@ Labels count tips, bases, rejections, supports and visits.</p>
 <b>blinking</b> one is a breakout. Labels are short: point at one for its full description.</p>
 <h5>Intraday: 5, 15 and 30 minutes, 4 hours</h5>
 <p>The <i>Intraday</i> list adds a chart over the daily one, in regular hours and Central time. A double click
-shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, SMA 21, SMA 50 and VWAP (from each day's open, not on 4 hours), with the daily chart's nearest levels: two supply, two demand, one textbook supply, one textbook demand, one support, one resistance, when the prices on screen reach them.</p>
+shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, EMA 21, SMA 50, SMA 200, Supertrend(10, 4) and VWAP (from each day's open, not on 4 hours), all of the chosen candles, with the daily chart's nearest levels: two supply, two demand, one textbook supply, one textbook demand, one support, one resistance, when the prices on screen reach them. The daily chart's levels stand
+right of the candles, never over them: a short line or box at the level and its name, <b>D.</b> for daily. Filled tags are <b>D.ST</b>, the daily
+Supertrend (green while the price is above it, red below), and the nearest daily average above and below the price; one off the screen has its tag at
+that edge with an arrow.</p>
 <h5>Volume</h5>
 <p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -164,7 +167,7 @@ def tradier_name(ticker: str) -> str | None:
 
 @st.cache_data(ttl=43200, max_entries=200, show_spinner=False)
 def five_history(ticker: str, day) -> tuple:
-    """The finished days (intraday.FINE_DAYS) before day (New York's date), kept for the day: they do not change, and a new answer from Yahoo with other holes would redraw the page. Show charts asks again."""
+    """The finished days (intraday.FINE_DAYS) before day (New York's date), kept for the day: they do not change, and a new answer from Yahoo with other holes would redraw the page. Show charts asks again. With what SMA 200 needs."""
     return intraday.history(ticker, tradier_name(ticker), quotes._secret("TRADIER_TOKEN"))
 
 
@@ -175,7 +178,7 @@ def five_today(ticker: str):
 
 @st.cache_data(ttl=43200, max_entries=200, show_spinner=False)
 def five_longer(ticker: str, day) -> tuple:
-    """The same and Yahoo's hourly candles before them (intraday.LONG_DAYS), for the 4-hour chart."""
+    """The same and Yahoo's hourly candles before them (intraday.LONG_DAYS), for the 4-hour chart. With what SMA 200 needs."""
     past, notes = five_history(ticker, day)
     past, more = intraday.longer(ticker, past, intraday.us_hours(ticker, tradier_name(ticker)))
     return past, notes + more
@@ -193,6 +196,7 @@ def five_drawn(five) -> tuple:
 
 
 FIVE_ZONES = {"Supply": 2, "Demand": 2, "Txt supply": 1, "Txt demand": 1, "Resistance": 1, "Support": 1}      # daily levels on the intraday chart (owner, 2026-12-31)
+FIVE_NAMES = {"Res": "D.Resist", "Sup": "D.Support"}                 # D. = of the daily chart (owner)
 
 
 def as_bands(zones: list, sd_zones: list, txt: list, price: float) -> list[dict]:
@@ -204,13 +208,26 @@ def as_bands(zones: list, sd_zones: list, txt: list, price: float) -> list[dict]
     out = []
     for name, most in FIVE_ZONES.items():
         for z in sorted((z for z in zones + sd_zones + txt if kind(z) == name), key=away)[:most]:
-            band = dict(low=z["low"], high=z["high"], label=charts.short_label(z), full=z["label"])
+            first, *rest = charts.short_label(z).split(" ")
+            band = dict(low=z["low"], high=z["high"], label=" ".join([FIVE_NAMES.get(first, f"D.{first}"), *rest]), full=f"Daily: {z['label']}")
             if name in ("Support", "Resistance"):
                 out.append({**band, "color": charts.GREEN if name == "Support" else charts.RED, "fill": True})
             else:
-                out.append({**band, "color": z["color"], "since": z["x0"], "blink": bool(z.get("breakout")), "dash": "dash" if gone(z) else "dot" if "pattern" in z else "solid",
+                out.append({**band, "color": z["color"], "blink": bool(z.get("breakout")), "dash": "dash" if gone(z) else "dot" if "pattern" in z else "solid",
                             "width": 2 if gone(z) else 1.6 if "pattern" in z else 1.4})
     return out
+
+
+def daily_marks(shown, smas: dict) -> list[dict]:
+    """Lines on the intraday chart at the daily chart's levels as they are now (owner, 2026-12-31): its Supertrend, and of its averages only
+    the nearest one above the price and the nearest one below."""
+    now, price = float(shown["ST"].iloc[-1]), float(shown["Close"].iloc[-1])
+    marks = [dict(name="D.ST", price=round(now, 2))] if now == now else []
+    ends = [(float(line.iloc[-1]), name) for name, line in smas.items() if line.iloc[-1] == line.iloc[-1]]
+    for near in (min((e for e in ends if e[0] > price), key=lambda e: e[0], default=None), max((e for e in ends if e[0] <= price), key=lambda e: e[0], default=None)):
+        if near:
+            marks.append(dict(name=f"D.{near[1] if isinstance(near[1], str) else f'SMA({near[1]})'}", price=round(near[0], 2), color=charts.SMA_COLORS[near[1]]))
+    return marks
 
 
 def on_chart(data: dict) -> dict:
@@ -233,8 +250,10 @@ def live(ticker: str):
                     st.rerun()
                 seen["lv_at"] = daily["at"]
                 updates = {}
+                marks = []
                 for tf, cfg in lv.TIMEFRAMES.items():
                     shown, smas = averages(data[tf], bars_shown(data[tf], cfg), cfg)
+                    marks = daily_marks(shown, smas) if tf == "Daily" else marks
                     updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}")
                 if seen.get("lv_five") and (intraday.moving() or not intraday.us_hours(ticker, tradier_name(ticker))):
                     try:
@@ -242,7 +261,7 @@ def live(ticker: str):
                         if five.attrs["base"] < len(five):   # today has candles
                             if seen["lv_five"] != five_drawn(five):
                                 st.rerun()                   # drawn without them: the days shown have moved on
-                            updates[intraday.HEAD] = intraday.live_update(five, ticker)
+                            updates[intraday.HEAD] = intraday.live_update(five, ticker, marks)
                     except Exception:                        # the other charts still get theirs
                         failed = " (intraday failed)"
                 script = charts.live_script(updates)
@@ -354,7 +373,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
                     five, notes = five_minutes(ticker, data[tf], five_kind)
                 if notes:
                     st.caption(" · ".join(notes))
-                st.html(intraday.chart_div(five, ticker, as_bands(*periods[0], float(five["Close"].iloc[-1])), int(560 * tall / 100), ".lvsub-five")
+                st.html(intraday.chart_div(five, ticker, as_bands(*periods[0], float(five["Close"].iloc[-1])), int(560 * tall / 100), ".lvsub-five", marks=daily_marks(shown, smas))
                         + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)
                 st.session_state["lv_five"] = five_drawn(five)
             except Exception as exc:
