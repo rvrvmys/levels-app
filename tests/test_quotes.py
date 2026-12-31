@@ -233,3 +233,29 @@ def test_no_candle_of_today_before_the_open(monkeypatch):
     assert quotes.today_candle("SPY", df.iloc[:2], datetime(2026, 12, 31, 9, 31, tzinfo=quotes.NY))["Close"].iloc[-1] == 728.95
     coin = quotes.today_candle("BTC-USD", df, datetime(2026, 12, 31, 9, 18, tzinfo=quotes.NY))
     assert coin.index[-1] == days[-1]                                                # trades all night: its candle of today stays
+
+
+def test_todays_spx_and_vix_candle_is_tradiers(monkeypatch):
+    """Yahoo's ^SPX and ^VIX are 15 minutes late (owner, 2026-12-31): today's candle from Tradier's SPX / VIX, history and volume Yahoo's."""
+    now = datetime(2026, 12, 31, 10, 30, tzinfo=quotes.NY)
+    asked = []
+
+    def get(url, params, headers=None, timeout=None):
+        asked.append(params["symbols"])
+        q = {"symbol": params["symbols"], "last": 7295.25, "open": 7314.37, "high": 7322.6, "low": 7280.3, "prevclose": 7331.44, "volume": 0,
+             "trade_date": int(now.timestamp() * 1000)}
+        return json.dumps({"quotes": {"quote": q}}), {}
+    monkeypatch.setenv("TRADIER_TOKEN", "x")
+    monkeypatch.setattr(pricefeed, "_get", get)
+    days = pd.DatetimeIndex(["2026-12-30", "2026-12-31"])
+    yahoo = pd.DataFrame({"Open": [7397.0, 7314.0], "High": [7401.0, 7322.0], "Low": [7300.0, 7281.0], "Close": [7331.44, 7286.62],
+                          "Volume": [4e9, 1.5e8]}, index=days)
+    for ticker, symbol in (("^SPX", "SPX"), ("^GSPC", "SPX"), ("^VIX", "VIX")):
+        out = quotes.today_candle(ticker, yahoo, now)
+        assert asked.pop() == symbol and list(out.iloc[-1]) == [7314.37, 7322.6, 7280.3, 7295.25, 1.5e8]
+        assert out.iloc[0].equals(yahoo.iloc[0])
+    assert quotes.today_candle("^NDX", yahoo, now)["Close"].iloc[-1] == 7286.62 and not asked      # Yahoo's, as before
+
+
+def test_an_index_can_be_typed_without_its_caret():
+    assert [quotes.yahoo_ticker(t) for t in (" spx", "VIX", "^GSPC", "ndx", "nvda ")] == ["^SPX", "^VIX", "^GSPC", "^NDX", "NVDA"]

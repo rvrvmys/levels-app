@@ -160,7 +160,7 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
 
 
 row = st.container(key="toprow").columns(8, vertical_alignment="center")   # one line, each part as wide as it needs (owner, 2026-12-20)
-ticker = row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker").strip().upper()
+ticker = quotes.yahoo_ticker(row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker"))
 row[1].button("Show charts")                     # Enter in the box shows them too
 show_sr = row[2].checkbox("Support / resistance", value=True)   # which zone methods to draw, all on by default (owner, 2026-12-18)
 show_sd = row[3].checkbox("Supply / demand", value=True)

@@ -31,6 +31,17 @@ import pricefeed
 NY = ZoneInfo("America/New_York")
 
 
+# today's candle of these indexes is Tradier's too (owner, 2026-12-31: Yahoo's ^SPX and ^VIX are 15 minutes late); their history stays
+# Yahoo's. No other index: Tradier has no open / high / low for NDX.
+INDEX_AT_TRADIER = {"^SPX": "SPX", "^GSPC": "SPX", "^VIX": "VIX"}
+TYPED_INDEXES = {"SPX": "^SPX", "GSPC": "^GSPC", "VIX": "^VIX", "NDX": "^NDX"}     # typed without the ^, which Yahoo does not know
+
+
+def yahoo_ticker(typed: str) -> str:
+    """The ticker box's text as Yahoo spells it: SPX -> ^SPX."""
+    return TYPED_INDEXES.get(typed.strip().upper(), typed.strip().upper())
+
+
 def _secret(name: str) -> str | None:
     if os.environ.get(name):
         return os.environ[name]
@@ -48,7 +59,8 @@ def _ok(*xs) -> bool:
 def tradier_quote(ticker: str, session) -> dict | None:
     """{open, high, low, price, volume} from Tradier's quote when it is a candle of `session` (not yesterday's before the
     open); None otherwise."""
-    q = pricefeed.tradier_quotes([ticker], _secret("TRADIER_TOKEN")).get(ticker)
+    index = INDEX_AT_TRADIER.get(ticker)
+    q = pricefeed.tradier_quotes([ticker], _secret("TRADIER_TOKEN"), symbols={index: ticker} if index else None).get(ticker)
     return q if q and q["day"] == session and q["opened"] and q["open"] and q["price"] else None
 
 

@@ -28,7 +28,7 @@ app Settings -> Secrets), else after the close Tradier's daily bar, else Finviz'
 Yahoo's, dividend-adjusted, kept 15 minutes; the quote is asked again on every Show (20 seconds). Every weekly bar is made from its days (`pricefeed.week_from_days`).
 Every NYSE day from the first bar to yesterday is checked (owner, 2026-12-23: Yahoo lost 12/22 for every ticker, and the change was
 measured from 12/21). A day Yahoo lacks is filled for that ticker from Tradier, else Finviz (`FINVIZ_AUTH`, optional), else Yahoo's
-hourly bars; small text over the charts says so, and a day nobody has is a large red error. Indexes go straight to Yahoo; NIFTY and six other foreign indexes are checked against their own exchange's days, futures and currencies against NYSE's.
+hourly bars; small text over the charts says so, and a day nobody has is a large red error. Today's candle of the S&P 500 (`^SPX`, `^GSPC`) and `^VIX` comes from Tradier's real-time `SPX` / `VIX` quote like a stock's (owner, 2026-12-31: Yahoo's `^SPX` and `^VIX` are 15 minutes late; `quotes.INDEX_AT_TRADIER`), with Yahoo's volume; their history, and everything of the other indexes, is Yahoo's. `SPX`, `GSPC`, `VIX` and `NDX` can be typed without the `^`; NIFTY and six other foreign indexes are checked against their own exchange's days, futures and currencies against NYSE's.
 SPY and QQQ only (owner, 2026-12-23): every finished day, volume above all, is from updateHistData's adjusted .csv files in the private
 IndexStrats repo, read with the Streamlit secret `INDEXSTRATS_TOKEN` (a fine-grained GitHub token for IndexStrats only, *Contents:
 Read-only*). Without it, or when a file ends too early, Yahoo's bars are used and small text over the charts says so.
