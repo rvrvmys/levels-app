@@ -222,11 +222,11 @@ def daily_marks(shown, smas: dict) -> list[dict]:
     """Lines on the intraday chart at the daily chart's levels as they are now (owner, 2026-12-31): its Supertrend, and of its averages only
     the nearest one above the price and the nearest one below."""
     now, price = float(shown["ST"].iloc[-1]), float(shown["Close"].iloc[-1])
-    marks = [dict(name="D.ST", price=round(now, 2))] if now == now else []
+    marks = [dict(name="D.ST", price=round(now, 4))] if now == now else []
     ends = [(float(line.iloc[-1]), name) for name, line in smas.items() if line.iloc[-1] == line.iloc[-1]]
     for near in (min((e for e in ends if e[0] > price), key=lambda e: e[0], default=None), max((e for e in ends if e[0] <= price), key=lambda e: e[0], default=None)):
         if near:
-            marks.append(dict(name=f"D.{near[1] if isinstance(near[1], str) else f'SMA({near[1]})'}", price=round(near[0], 2), color=charts.SMA_COLORS[near[1]]))
+            marks.append(dict(name=f"D.{near[1] if isinstance(near[1], str) else f'SMA({near[1]})'}", price=round(near[0], 4), color=charts.SMA_COLORS[near[1]]))
     return marks
 
 

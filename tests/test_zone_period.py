@@ -119,6 +119,6 @@ def test_daily_marks_are_the_supertrend_and_the_nearest_average_each_side():
     shown = pd.DataFrame({"Close": [90.0, 100.0], "ST": [80.0, 95.004]})
     line = lambda v: pd.Series([1.0, v])
     marks = space["daily_marks"](shown, {"EMA(9)": line(99.0), 21: line(97.0), 35: line(104.0), 50: line(110.0), 200: line(float("nan"))})
-    assert [(m["name"], m["price"], "color" in m) for m in marks] == [("D.ST", 95.0, False), ("D.SMA(35)", 104.0, True), ("D.EMA(9)", 99.0, True)]
+    assert [(m["name"], m["price"], "color" in m) for m in marks] == [("D.ST", 95.004, False), ("D.SMA(35)", 104.0, True), ("D.EMA(9)", 99.0, True)]
     top = space["daily_marks"](shown.assign(ST=float("nan")), {"EMA(9)": line(99.0), 21: line(97.0)})
     assert [m["name"] for m in top] == ["D.EMA(9)"]                                  # a price over all of them has none above

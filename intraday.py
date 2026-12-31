@@ -342,8 +342,8 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
     from plotly.offline import get_plotlyjs_version
     kind = KINDS[df.attrs["minutes"]]
     bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width")}} for z in zones]
-    names = [round(len(z["label"] or "") * 5.7) + 12 for z in bands] + [round(len(f"{m['name']} {m['price']:.2f} ^") * 6.9) + 14 for m in marks or []]
-    right = max([58] + [STRIP + 12 + n for n in names])
+    names = [round(len(z["label"] or "") * 5.7) + 12 for z in bands] + [round(len(f"{m['name']} {m['price']:.2f} ^") * 6.9) + 28 for m in marks or []]      # (a refresh may bring a longer name)
+    right = STRIP + 12 + max([46] + names)
     run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
                      zones=_json(bands), marks=_json(marks or []), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
                      height=int(height), right=right, strip=STRIP, head=json.dumps(HEAD), heading=json.dumps(heading))
@@ -363,6 +363,7 @@ _JS = r"""
   var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s, MARKS = %(marks)s;
   var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, busy = false;
   if (!gd) return;
+  var STRIP = gd.clientWidth && gd.clientWidth < 700 ? 16 : %(strip)s, LEAD = 12, RIGHT = %(right)s - %(strip)s + STRIP;      // a phone: more room for the candles
   function N(){ return S.c.length; }
   function starts(){ var out = []; S.day.forEach(function(d, i){ if (d !== S.day[i - 1]) out.push(i); }); return out; }
   function end(){ return N() - 1 + PAD; }
@@ -379,7 +380,7 @@ _JS = r"""
     var pad = (hi - lo || hi * 0.002) * 0.05; return [lo - pad, hi + pad];
   }
   function clock(m){ return ((m / 60 | 0) + 11) %% 12 + 1 + ":" + ("0" + m %% 60).slice(-2); }
-  function wide(){ return Math.max(100, (gd.clientWidth || 1200) - 60 - %(right)s); }
+  function wide(){ return Math.max(100, (gd.clientWidth || 1200) - 60 - RIGHT); }
   // the axis: days, or with few days in view Central times, the day under its first candle
   function ticks(a, b){
     var from = Math.max(0, Math.ceil(a)), to = Math.min(N() - 1, Math.floor(b)), st = starts().filter(function(i){ return i >= from && i <= to; }), vals = [], text = [];
@@ -396,7 +397,6 @@ _JS = r"""
   }
   // the daily chart's levels stand in a strip right of the candles, over which nothing is drawn: a short line or box at the level, then its
   // name; names that would meet go apart, a thin line leads from each to its level
-  var STRIP = %(strip)s, LEAD = 12;
   function short(kind, y, more){ return Object.assign({xref: "paper", xsizemode: "pixel", xanchor: 1, yref: "y"}, kind, y, more); }
   function tone(m){ return m.color ? m.color : S.c[N() - 1] >= m.price ? COLORS["Supertrend bull"] : COLORS["Supertrend bear"]; }
   function ink(c){ return 0.3 * parseInt(c.slice(1, 3), 16) + 0.59 * parseInt(c.slice(3, 5), 16) + 0.11 * parseInt(c.slice(5, 7), 16) > 140 ? "#111" : "#fff"; }   // readable on a tag of that color
@@ -468,7 +468,7 @@ _JS = r"""
   function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
-  var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: %(right)s, t: 80, b: 40},
+  var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: RIGHT, t: 80, b: 40},
     xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
     yaxis: {range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
     annotations: labels(y0), shapes: shapes(), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
