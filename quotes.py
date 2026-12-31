@@ -20,7 +20,6 @@ pricefeed.py asks and reads every source: the same file as in AutoTasks, IndexSt
 """
 from __future__ import annotations
 
-import json
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -68,38 +67,8 @@ session_close = pricefeed.session_close
 
 
 def after_hours(ticker: str, now: datetime | None = None) -> dict | None:
-    """{price, at (New York time), kind} of the last trade outside the session, from Tradier's one-minute bars (its quote stays on the
-    official close). kind "AH": after the last session's close, until 4 AM of the next one; "Pre": premarket, from then until the 9:30
-    open (owner, 2026-12-31). None during the session, without such a trade, and for what Tradier does not have (indexes, coins)."""
-    now, token, symbol = now or datetime.now(NY), _secret("TRADIER_TOKEN"), pricefeed.tradier_symbol(ticker)
-    days = pricefeed.sessions(now.date() - timedelta(days=10), now.date())[0]
-    if days and days[-1] == now.date() and now.hour < 4:
-        days = days[:-1]                                # the night after the session before
-    if not token or not symbol or not days:
-        return None
-    opens = datetime(days[-1].year, days[-1].month, days[-1].day, 9, 30, tzinfo=NY)
-    if now < opens:                                     # 4 AM to the open of a session day
-        kind, start, end = "Pre", opens.replace(hour=4, minute=0), opens - timedelta(minutes=1)
-        fits = lambda t: start <= t < opens
-    elif now > (start := session_close(days[-1])):
-        kind, end = "AH", start + timedelta(hours=4)
-        fits = lambda t: t > start                      # (the minute of the close itself is the closing auction)
-    else:
-        return None
-    at = lambda t: t.strftime("%Y-%m-%d %H:%M")
-    try:
-        text = pricefeed._get(pricefeed.TRADIER_HOST + "/v1/markets/timesales",
-                              {"symbol": symbol, "interval": "1min", "start": at(start), "end": at(end), "session_filter": "all"},
-                              {"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=10)[0]
-        rows = (json.loads(text).get("series") or {}).get("data") or []
-        got = [(datetime.fromisoformat(r["time"]).replace(tzinfo=NY), r.get("close")) for r in (rows if isinstance(rows, list) else [rows])]
-    except Exception:                                   # only the line is missing then
-        return None
-    got = [(t, p) for t, p in got if fits(t) and _ok(p)]
-    if got:                                             # a lone print far off the ones around it (a bad one) would squash the chart
-        usual = sorted(p for _, p in got[-9:])[len(got[-9:]) // 2]
-        got = [(t, p) for t, p in got if abs(p / usual - 1) <= 0.2]
-    return {"price": float(got[-1][1]), "at": got[-1][0], "kind": kind} if got else None
+    """The AH / Pre line's trade: pricefeed.outside_trade, the same code as stdist's charts."""
+    return pricefeed.outside_trade(ticker, _secret("TRADIER_TOKEN"), now)
 
 
 def tradier_day(ticker: str, session) -> dict | None:

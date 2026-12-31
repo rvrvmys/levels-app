@@ -80,7 +80,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
 * **After hours (AH) and premarket (Pre) line:** from the close until 4 AM New York (3 AM Central) of the next session, a dotted black line at the last after-hours
   trade, bold `AH 734.87` on it inside the chart, on both charts (owner, 2026-12-23; hover: change from the close, time). From
   then until the 9:30 open (8:30 Central) the same line at the last premarket trade, `Pre 734.87` (owner, 2026-12-31). Both from
-  Tradier's one-minute bars (`quotes.after_hours`; needs `TRADIER_TOKEN`). Candles, zones and averages keep the official close. No
+  Tradier's one-minute bars (`pricefeed.outside_trade`, the same code as stdist's charts; needs `TRADIER_TOKEN`). Candles, zones and averages keep the official close. No
   line for indexes and coins, or without such a trade. The price axis takes the line in, also after a big move.
 * **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
