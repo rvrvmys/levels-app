@@ -192,8 +192,8 @@ def test_after_hours_line_and_its_label_inside_the_chart():
     assert label.text == "<b>AH 130.00</b>" and 0.15 < label.x <= 0.9 and "+30.00%" in label.hovertext and "04:31 PM Central" in label.hovertext
     assert fig.layout.yaxis.range[1] > 130 > plain.layout.yaxis.range[1]             # a big move stays in view
     assert "AH = 130.0," in charts.chart_html(df, "T", [], [], {}, False, 800, ah=ah) and "AH = null," in charts.chart_html(df, "T", [], [], {}, False, 800)
-    pm = charts.build_figure(df, "T", [], [], {}, False, 800, ah=dict(ah, kind="PM")).layout.annotations[-1]        # premarket (owner, 2026-12-31)
-    assert pm.text == "<b>PM 130.00</b>" and pm.hovertext.startswith("Premarket 130.00 (+30.00% from the close)")
+    pm = charts.build_figure(df, "T", [], [], {}, False, 800, ah=dict(ah, kind="Pre")).layout.annotations[-1]        # premarket (owner, 2026-12-31)
+    assert pm.text == "<b>Pre 130.00</b>" and pm.hovertext.startswith("Premarket 130.00 (+30.00% from the close)")
     last = df.iloc[-126:]
     assert charts.ah_spot(last.assign(High=[101.0] * 100 + [131.0] * 26), 130.0, 0.5) < 0.8   # not over the newest candles
 

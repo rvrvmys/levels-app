@@ -200,14 +200,14 @@ def test_after_the_close_finviz_comes_before_yahoo(monkeypatch):
 
 
 def test_premarket_is_the_last_trade_from_4_am_to_the_open(monkeypatch):
-    """The PM line (owner, 2026-12-31): the same bars, from 4 AM New York to the 9:30 open of a session day."""
+    """The Pre line (owner, 2026-12-31): the same bars, from 4 AM New York to the 9:30 open of a session day."""
     monkeypatch.setattr(quotes, "_secret", lambda n: "t")
     at = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=quotes.NY)
     asked = []
     bars = [{"time": "2026-12-22T04:00:00", "close": 18.3}, {"time": "2026-12-22T08:05:00", "close": 18.6}, {"time": "2026-12-22T09:30:00", "close": 19.9}]
     monkeypatch.setattr(pricefeed, "_get", lambda url, params, *a, **k: asked.append(params) or (json.dumps({"series": {"data": bars}}), {}))
     for now in (at(22, 4), at(22, 8, 15), at(22, 9, 29)):
-        assert quotes.after_hours("LYNX", now) == {"price": 18.6, "at": at(22, 8, 5), "kind": "PM"}     # never the opening minute
+        assert quotes.after_hours("LYNX", now) == {"price": 18.6, "at": at(22, 8, 5), "kind": "Pre"}     # never the opening minute
     assert asked[0]["start"] == "2026-12-22 04:00" and asked[0]["end"] == "2026-12-22 09:29"
     assert quotes.after_hours("LYNX", at(22, 9, 30)) is None                         # open
     asked.clear()
