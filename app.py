@@ -38,7 +38,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 <h5>Intraday: 5, 15 and 30 minutes, 4 hours</h5>
 <p>The <i>Intraday</i> list adds a chart over the daily one, in regular hours and Central time. A double click
 shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, EMA 21, SMA 50, SMA 200, Supertrend(10, 4) and VWAP (from each day's open, not on 4 hours), all of the chosen candles, with the daily chart's nearest levels: two supply, two demand, one textbook supply, one textbook demand, one support, one resistance, when the prices on screen reach them. The daily chart's levels stand
-right of the candles, never over them: a short line or box at the level and its name, <b>D.</b> for daily. Filled tags are <b>D.ST</b>, the daily
+right of the candles: a short line or box at the level, light dots back over the newest candles, and its name, <b>D.</b> for daily. Filled tags are <b>D.ST</b>, the daily
 Supertrend (green while the price is above it, red below), and the nearest daily average above and below the price; one off the screen has its tag at
 that edge with an arrow.</p>
 <h5>Volume</h5>
@@ -272,7 +272,10 @@ def live(ticker: str):
 
 
 KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Enter draws it (owner, 2026-12-21)
-  if (window.__lvKeys) return; window.__lvKeys = 1;
+  // each run takes the place of the one before: a page left open over an update of the app gets the new rules (owner, 2026-12-31)
+  var first = !window.__lvKeys, turn = new AbortController();
+  if (window.__lvKeys && window.__lvKeys.abort) window.__lvKeys.abort();
+  window.__lvKeys = turn;
   document.addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     var t = e.target, tag = ((t && t.tagName) || "").toLowerCase();
@@ -288,15 +291,15 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
     if (!box) return;
     box.focus(); box.select();       // the key lands in the box and replaces the old ticker
     e.stopPropagation();             // not Streamlit's own one-key shortcuts (R reruns)
-  }, true);
+  }, {capture: true, signal: turn.signal});
   // Streamlit Cloud shows the app inside a frame, and a click on a chart does not move the keyboard there (Plotly keeps
   // the mouse-down to itself): any press on the page takes the keyboard into the app, and so does opening it.
   document.addEventListener("pointerdown", function (e) {
     if (!document.hasFocus()) window.focus();
     var a = document.activeElement, t = e.target;
     if (a && a.getAttribute && a.getAttribute("aria-label") === "Ticker" && t !== a) a.blur();   // a click elsewhere
-  }, true);
-  try { window.focus(); } catch (err) {}
+  }, {capture: true, signal: turn.signal});
+  if (first) try { window.focus(); } catch (err) {}
 })();</script>"""
 
 

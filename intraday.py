@@ -363,7 +363,7 @@ _JS = r"""
   var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s, MARKS = %(marks)s;
   var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, busy = false;
   if (!gd) return;
-  var STRIP = gd.clientWidth && gd.clientWidth < 700 ? 16 : %(strip)s, LEAD = 12, RIGHT = %(right)s - %(strip)s + STRIP;      // a phone: more room for the candles
+  var STRIP = gd.clientWidth && gd.clientWidth < 700 ? 16 : %(strip)s, LEAD = 12, RIGHT = %(right)s - %(strip)s + STRIP, REACH = STRIP < 60 ? 40 : 120;      // a phone: more room for the candles
   function N(){ return S.c.length; }
   function starts(){ var out = []; S.day.forEach(function(d, i){ if (d !== S.day[i - 1]) out.push(i); }); return out; }
   function end(){ return N() - 1 + PAD; }
@@ -395,7 +395,7 @@ _JS = r"""
     }
     return {"xaxis.tickvals": vals, "xaxis.ticktext": text};
   }
-  // the daily chart's levels stand in a strip right of the candles, over which nothing is drawn: a short line or box at the level, then its
+  // the daily chart's levels stand in a strip right of the candles, only light dots reach back over the newest ones: a short line or box at the level, then its
   // name; names that would meet go apart, a thin line leads from each to its level
   function short(kind, y, more){ return Object.assign({xref: "paper", xsizemode: "pixel", xanchor: 1, yref: "y"}, kind, y, more); }
   function tone(m){ return m.color ? m.color : S.c[N() - 1] >= m.price ? COLORS["Supertrend bull"] : COLORS["Supertrend bear"]; }
@@ -423,6 +423,9 @@ _JS = r"""
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
     }));
   }
+  function dots(y, c){                                                // light dots from the level back over the newest candles, under them (owner, 2026-12-31)
+    return short({type: "line", x0: -REACH, x1: 0}, {y0: y, y1: y}, {layer: "below", opacity: 0.6, line: {color: c, width: 2, dash: "2px,4px"}});
+  }
   function shapes(){                                                  // after labels(), which says where the names stand
     function lead(level, at, c){ return short({type: "line", x0: STRIP, x1: STRIP + LEAD}, {y0: level, y1: at}, {line: {color: c, width: 1}}); }
     var out = [];
@@ -432,10 +435,10 @@ _JS = r"""
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
       out.push(short({type: "rect", x0: 2, x1: STRIP}, {y0: z.low, y1: z.high}, {opacity: z.fill ? 0.3 : 1, fillcolor: z.fill ? z.color : "rgba(0,0,0,0)",
                                                                               line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}}));
-      out.push(lead(z.mid, z.at, z.color));
+      out.push(lead(z.mid, z.at, z.color), dots(z.low, z.color), dots(z.high, z.color));
     });
     MARKS.forEach(function(m){
-      if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}));
+      if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}), dots(m.price, tone(m)));
       out.push(lead(m.edge, m.at, tone(m)));
     });
     return out.concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)

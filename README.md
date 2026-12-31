@@ -89,8 +89,8 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   levels nearest to the price (owner, 2026-12-31): two supply, two demand, one textbook supply, one
   textbook demand, one support, one resistance; one broken today only where standing ones do not fill the places (`FIVE_ZONES` in
   `app.py`). One outside the prices on screen does not show; labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
-  - The daily chart's levels (owner, 2026-12-31) stand in a strip right of the candles (`STRIP`, 60 px, 16 in a window under 700), nothing over the candles: a short line
-    or box at the level, then its name with **D.** for daily (D.Supply, D.Demand, D.Txt supply, D.Resist, D.Support); names that would meet
+  - The daily chart's levels (owner, 2026-12-31) stand in a strip right of the candles (`STRIP`, 60 px, 16 in a window under 700): a short line or box at the level,
+    light dots from it back over the newest candles (120 px, 40 in such a window), then its name with **D.** for daily (D.Supply, D.Demand, D.Txt supply, D.Resist, D.Support); names that would meet
     go apart, a thin line leads to the level. Filled tags (`app.daily_marks`): **D.ST**, the daily Supertrend, green while the newest price is
     over it, red under it, and the nearest daily average above and the nearest below the price in their colors. One beyond the prices on
     screen has its tag at that edge with an arrow. Auto refresh moves, picks and colors the tags; the zones change with Show charts.
