@@ -415,7 +415,7 @@ _JS = r"""
     var px = (y[1] - y[0]) / Math.max(100, %(height)s - 120);
     var side = seen.concat(MARKS).sort(function(u, v){ return v.at - u.at || (v.price || v.low) - (u.price || u.low); });
     function apart(u, v){ return (u.price && v.price ? 20 : u.price || v.price ? 17 : 14) * px; }
-    side.forEach(function(z, i){ z.at = i ? Math.min(z.at, side[i - 1].at - apart(z, side[i - 1])) : Math.min(z.at, y[1] - (z.price ? 9 * px : 0)); });   // close together: they go apart
+    side.forEach(function(z, i){ z.at = i ? Math.min(z.at, side[i - 1].at - apart(z, side[i - 1])) : Math.min(z.at, y[1] - (z.price ? 9 : 7) * px); });   // close together: they go apart
     for (var i = side.length - 1, low = y[0] + 8 * px; i >= 0 && side[i].at < low; i--){ side[i].at = low; if (i) low += apart(side[i], side[i - 1]); }
     return seen.map(function(z){
       var mid = z.at;
