@@ -218,3 +218,18 @@ def test_premarket_is_the_last_trade_from_4_am_to_the_open(monkeypatch):
     assert asked[-1]["start"] == "2026-12-24 04:00"
     bars[:] = []
     assert quotes.after_hours("LYNX", at(22, 5)) is None                             # nothing traded yet: no line, not last night's
+
+
+def test_no_candle_of_today_before_the_open(monkeypatch):
+    """2026-12-31: the premarket line's change needs the last official close, so nothing dated today may come before 9:30."""
+    monkeypatch.setattr(quotes, "_secret", lambda n: "t")
+    days = pd.DatetimeIndex(["2026-12-29", "2026-12-30", "2026-12-31"])
+    df = pd.DataFrame({c: [736.0, 729.61, 728.95] for c in pricefeed.FIELDS}, index=days)
+    quote = dict(open=728.0, high=729.0, low=727.0, price=728.95, volume=5.0, day=days[-1].date(), opened=True)
+    monkeypatch.setattr(pricefeed, "tradier_quotes", lambda *a, **k: {"SPY": quote})
+    for rows in (df, df.iloc[:2]):
+        out = quotes.today_candle("SPY", rows, datetime(2026, 12, 31, 9, 18, tzinfo=quotes.NY))
+        assert list(out.index) == list(days[:2]) and out["Close"].iloc[-1] == 729.61
+    assert quotes.today_candle("SPY", df.iloc[:2], datetime(2026, 12, 31, 9, 31, tzinfo=quotes.NY))["Close"].iloc[-1] == 728.95
+    coin = quotes.today_candle("BTC-USD", df, datetime(2026, 12, 31, 9, 18, tzinfo=quotes.NY))
+    assert coin.index[-1] == days[-1]                                                # trades all night: its candle of today stays

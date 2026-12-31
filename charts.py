@@ -242,7 +242,7 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         fig.add_shape(type="line", x0=0, x1=1, y0=ah["price"], y1=ah["price"], xref="paper", yref="y", line=dict(color="#000", width=1.5, dash="dot"))
         fig.add_annotation(x=ah_spot(seen, ah["price"], band), xref="paper", xanchor="center", y=ah["price"], yref="y", yanchor="bottom", showarrow=False,
                            text=f"<b>{'Pre' if ah.get('kind') == 'Pre' else 'AH'} {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
-                           **_full(f"{'Premarket' if ah.get('kind') == 'Pre' else 'After hours'} {ah['price']:,.2f} ({ah['price'] / float(seen['Close'].iloc[-1]) - 1:+.2%} from the close), "
+                           **_full(f"{'Premarket' if ah.get('kind') == 'Pre' else 'After hours'} {ah['price']:,.2f} ({ah['price'] / (ah.get('close') or float(seen['Close'].iloc[-1])) - 1:+.2%} from the close), "
                                    f"last trade {ah['at'].astimezone(ZoneInfo('America/Chicago')):%m/%d %I:%M %p} Central, Tradier"))
 
 

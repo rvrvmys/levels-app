@@ -194,6 +194,8 @@ def test_after_hours_line_and_its_label_inside_the_chart():
     assert "AH = 130.0," in charts.chart_html(df, "T", [], [], {}, False, 800, ah=ah) and "AH = null," in charts.chart_html(df, "T", [], [], {}, False, 800)
     pm = charts.build_figure(df, "T", [], [], {}, False, 800, ah=dict(ah, kind="Pre")).layout.annotations[-1]        # premarket (owner, 2026-12-31)
     assert pm.text == "<b>Pre 130.00</b>" and pm.hovertext.startswith("Premarket 130.00 (+30.00% from the close)")
+    based = charts.build_figure(df, "T", [], [], {}, False, 800, ah=dict(ah, kind="Pre", close=104.0)).layout.annotations[-1]
+    assert "(+25.00% from the close)" in based.hovertext                             # the official close handed over, not the last candle
     last = df.iloc[-126:]
     assert charts.ah_spot(last.assign(High=[101.0] * 100 + [131.0] * 26), 130.0, 0.5) < 0.8   # not over the newest candles
 

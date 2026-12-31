@@ -84,7 +84,10 @@ def load(ticker: str) -> dict:
         raw[d] = quotes.today_candle(ticker, raw[d])
         if w:
             raw[w] = pricefeed.week_from_days(raw[w], raw[d], ticker)
-        raw[d].attrs = {**found, "ah": quotes.after_hours(ticker)}       # the AH / Pre line (owner, 2026-12-23, 12-31)
+        line = quotes.after_hours(ticker)
+        if line:                                   # its change is from the last official close, on the weekly chart too
+            line["close"] = float(raw[d]["Close"].iloc[-1])
+        raw[d].attrs = {**found, "ah": line}       # the AH / Pre line (owner, 2026-12-23, 12-31)
     return raw
 
 

@@ -144,7 +144,12 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
     session = now.date()
     df = daily.copy()
     last_day = df.index[-1].date() if len(df) else None
-    q = tradier_quote(ticker, session) if now.weekday() < 5 else None
+    begun = now >= now.replace(hour=9, minute=30, second=0, microsecond=0) or not pricefeed.tradier_symbol(ticker)
+    # a US stock has no candle of today before the open, whatever a source says; coins, futures and foreign tickers do
+    if not begun and last_day == session:
+        df = df[df.index < pd.Timestamp(session)]
+        last_day = df.index[-1].date() if len(df) else None
+    q = tradier_quote(ticker, session) if begun and now.weekday() < 5 else None
     over = not q and bool(pricefeed.sessions(session, session)[0]) and now > session_close(session)
     bar = tradier_day(ticker, session) if over else None      # in the evening Tradier's quote is cleared, its daily bar is not
     if bar:
