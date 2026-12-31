@@ -1,11 +1,13 @@
-"""The 5-minute chart (owner, 2026-12-31): its candles, its lines and its drawing, all in this one file.
+"""The 5, 15 and 30-minute and 4-hour chart (owner, 2026-12-31): its candles, its lines and its drawing, all in this one file.
 
 It knows nothing of the page it is on (no Streamlit, no other file of the levels app), so another app can use it: copy this file next
 to pricefeed.py. Three steps:
 
     past, notes = history(ticker, symbol, token)              # finished days: keep them (they do not change)
-    df = frame(ticker, past, today(ticker, symbol, token))    # with EMA 9, SMA 21, SMA 50 and VWAP
-    html = chart_div(df, "NVDA 5 min", zones)                 # a piece of the page; live_update(df, key) for a refresh in place
+    df = frame(ticker, past, today(ticker, symbol, token), minutes=15)      # 5, 15, 30 or 240; with EMA 9, SMA 21, SMA 50 and VWAP
+    html = chart_div(df, "NVDA", zones)                       # a piece of the page; live_update(df, "NVDA") for a refresh in place
+
+The 4-hour chart goes further back: past = longer(ticker, past)[0] first (Yahoo's hourly candles; Tradier has none that old).
 
 symbol: Tradier's spelling, None for what only Yahoo has. zones: any price bands, as dicts low, high, color and optionally label, full (its
 hover), fill (a filled band, label inside at the left), dash, since (a date), blink; who found them does not matter here.
@@ -20,12 +22,17 @@ import pandas as pd
 import pricefeed
 
 NY, CENTRAL = pricefeed.NY, ZoneInfo("America/Chicago")
-DAYS = (2, 5, 10)                              # what a double click shows, the last is the whole chart
+KINDS = {5: dict(head="5 min", title="5 minutes", days=(2, 5, 10), names=("2 days", "5 days", "10 days")),       # minutes of a candle: days, names: what a
+         15: dict(head="15 min", title="15 minutes", days=(5, 10, 20), names=("5 days", "10 days", "20 days")),       # double click shows, the last is the whole chart
+         30: dict(head="30 min", title="30 minutes", days=(10, 20), names=("10 days", "20 days")),
+         240: dict(head="4 hour", title="4 hours", days=(21, 63, 126), names=("1 month", "3 months", "6 months"))}
+FINE_DAYS = 25                                 # 5-minute candles kept: 20 days and five for the SMA 50 of 30-minute ones (Tradier has about 40 calendar days)
+LONG_DAYS = 126 + 28                           # for the 4-hour chart: 6 months and what its SMA 50 needs
 FIELDS = list(pricefeed.FIELDS)
 EMPTY = pd.DataFrame(columns=FIELDS, index=pd.DatetimeIndex([], tz=NY), dtype=float)
 LINES = {"EMA(9)": "#81C784", "SMA(21)": "#9C4DCC", "SMA(50)": "#000000", "VWAP": "#FB8C00"}
 UP, DOWN, GREEN, RED = "#26A69A", "#EF5350", "#2E9E4F", "#E04646"
-HEAD = "5 min"                                 # the name live_update's answer goes by on the page (window.__lvLive)
+HEAD = "Intraday"                              # the name live_update's answer goes by on the page (window.__lvLive)
 
 
 # ------------------------------------------------------------------ candles
@@ -34,7 +41,7 @@ def us_hours(ticker: str, symbol: str | None) -> bool:
     return bool(symbol) or ticker in pricefeed.US_INDEXES
 
 
-def sessions(now: datetime | None = None, count: int = DAYS[-1]) -> list[date]:
+def sessions(now: datetime | None = None, count: int = 10) -> list[date]:
     """The last trading days that have a regular session so far: today from its 9:30 open on."""
     now = now or datetime.now(NY)
     days = pricefeed.sessions(now.date() - timedelta(days=count * 2 + 10), now.date())[0]
@@ -60,9 +67,9 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return df[(df[FIELDS[:4]] > 0).all(axis=1)].fillna({"Volume": 0.0}).loc[lambda d: ~d.index.duplicated(keep="last")].sort_index()
 
 
-def yahoo(ticker: str, period: str) -> pd.DataFrame:
+def yahoo(ticker: str, period: str, interval: str = "5m") -> pd.DataFrame:
     import yfinance as yf
-    df = yf.Ticker(ticker).history(period=period, interval="5m", auto_adjust=False, actions=False)
+    df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False, actions=False)
     return _clean(df.tz_convert(NY)) if len(df) else EMPTY
 
 
@@ -80,12 +87,12 @@ def tradier(symbol: str, first: date, last: date, token: str) -> pd.DataFrame:
 
 
 def history(ticker: str, symbol: str | None, token: str | None, now: datetime | None = None) -> tuple[pd.DataFrame, list[str]]:
-    """(the finished days' candles: those the chart shows and two more for the averages; what the page should say). Tradier's, as Yahoo's
+    """(the finished days' candles: FINE_DAYS; what the page should say). Tradier's, as Yahoo's
     5-minute volumes are now and then far off (NVDA 12/30/2026: 81 million in one candle), which bends the VWAP. Every trading day is
     checked: one Tradier lacks comes from Yahoo. Raises when there is nothing at all."""
     now = now or datetime.now(NY)
     regular, notes = us_hours(ticker, symbol), []
-    days = [d for d in sessions(now, DAYS[-1] + 2) if d < now.date()] if regular else []
+    days = [d for d in sessions(now, FINE_DAYS) if d < now.date()] if regular else []
     df = EMPTY
     if symbol and token and days:
         try:
@@ -98,7 +105,7 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
     short = [d for d in days if have.get(d, 0) < 0.9 * size(d)]      # missing, or with holes (a stock that seldom trades has them too)
     if not regular or short:
         try:
-            more = yahoo(ticker, "1mo")
+            more = yahoo(ticker, "59d")
         except Exception:  # noqa: BLE001
             if df.empty:
                 raise
@@ -108,18 +115,54 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
             there = count(more)
             take = {d for d in short if there.get(d, 0) > 1.1 * have.get(d, 0)}
             first = min([*have, *there], default=now.date())          # (nothing is missing before a new listing's first day)
-            notes += [f"5 min: nobody has {d:%m/%d}, it is left out" for d in short if d > first and not have.get(d) and d not in take]
+            notes += [f"Intraday: nobody has {d:%m/%d}, it is left out" for d in short if d > first and not have.get(d) and d not in take]
             if df.empty and symbol and token:
-                notes.append("5 min: Tradier did not answer, the finished days are Yahoo's")
+                notes.append("Intraday: Tradier did not answer, the finished days are Yahoo's")
             else:
-                notes += [f"5 min: {d:%m/%d} is not {'whole ' if have.get(d) else ''}at Tradier, from Yahoo" for d in short if d in take and symbol and token]
+                notes += [f"Intraday: {d:%m/%d} is not {'whole ' if have.get(d) else ''}at Tradier, from Yahoo" for d in short if d in take and symbol and token]
             df, more = df[~pd.Index(df.index.date).isin(take)], more[pd.Index(more.index.date).isin(take)]
         else:
             more = more[more.index.date < now.date()]
         df = pd.concat([d for d in (df, more) if len(d)] or [EMPTY]).sort_index()
     if df.empty:
-        raise ValueError(f"no 5-minute candles for {ticker}")
+        raise ValueError(f"no intraday candles for {ticker}")
     return df, notes
+
+
+def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime | None = None) -> tuple[pd.DataFrame, list[str]]:
+    """(LONG_DAYS finished days for the 4-hour chart, notes): history's, and before them Yahoo's hourly candles. Every trading day is checked."""
+    now = now or datetime.now(NY)
+    first = min(past.index.date)
+    try:
+        more = yahoo(ticker, "1y", "60m")
+    except Exception as exc:  # noqa: BLE001
+        return past, [f"4 hour: only from {first:%m/%d} on, Yahoo's hourly candles failed ({type(exc).__name__})"]
+    more = _regular(more) if regular else more
+    more = more[more.index.date < first]
+    if regular:
+        days = [d for d in sessions(now, LONG_DAYS) if d < first]
+        there = set(more.index.date)
+        gone = [d for d in days if d not in there and d > min(there, default=d)]
+        more = more[pd.Index(more.index.date).isin(days)]
+        notes = [f"4 hour: nobody has {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, left out"] if gone else []
+    else:
+        more, notes = more[more.index.date >= now.date() - timedelta(days=LONG_DAYS)], []
+    return pd.concat([d for d in (more, past) if len(d)]).sort_index(), notes
+
+
+def bars(df: pd.DataFrame, minutes: int, regular: bool = True) -> pd.DataFrame:
+    """Shorter candles joined into ones of so many minutes, counted from the 9:30 open (from midnight for what trades round the clock),
+    never across two days: 4 hours give 9:30 to 1:30 and 1:30 to the close."""
+    if df.empty or minutes == 5:
+        return df
+    start = df.index.normalize() + (pd.Timedelta(hours=9, minutes=30) if regular else pd.Timedelta(0))
+    at = start + ((df.index - start) // pd.Timedelta(minutes=minutes)) * pd.Timedelta(minutes=minutes)
+    g = df.groupby(at)
+    out = g.agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+    if "Vwap" in df:
+        own = df["Vwap"].where(df["Vwap"] > 0).fillna((df["High"] + df["Low"] + df["Close"]) / 3)
+        out["Vwap"] = (own * df["Volume"]).groupby(at).sum() / out["Volume"].where(out["Volume"] > 0)
+    return out
 
 
 def today(ticker: str, symbol: str | None, token: str | None, now: datetime | None = None) -> pd.DataFrame:
@@ -152,7 +195,7 @@ def vwap(df: pd.DataFrame) -> pd.Series:
 def as_daily(df: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
     """Finished days on the daily bars' scale. Those are net of later dividends and splits, 5-minute candles are not (SPY before its
     12/18/2026 dividend: 0.33% too high for the daily zones). Each day's factor is what most of its open, high, low and close say; a day
-    where they disagree takes the next day's."""
+    where they disagree takes the next day's. No candle goes past its day's high or low (Yahoo's older ones have false spikes: NVDA 11/10/2026, 2.3%)."""
     if df.empty:
         return df
     g = df.groupby(df.index.date).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"})
@@ -166,27 +209,30 @@ def as_daily(df: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
         by[d] = factor
     f = pd.Series([by[d] for d in df.index.date], index=df.index)
     prices = [c for c in FIELDS[:4] + ["Vwap"] if c in df]
-    return df.assign(**{c: df[c] * f for c in prices}, Volume=df["Volume"].where((f - 1).abs() < 0.1, df["Volume"] / f))      # (a split changes the volumes)
+    top, floor = (pd.Series(df.index.date, index=df.index).map(bars[c]) for c in ("High", "Low"))
+    return df.assign(**{c: (df[c] * f).clip(floor, top) if c != "Vwap" else df[c] * f for c in prices}, Volume=df["Volume"].where((f - 1).abs() < 0.1, df["Volume"] / f))      # (a split changes the volumes)
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None) -> pd.DataFrame:
-    """The chart's candles, the last DAYS[-1] days, with a column for each of LINES (worked out over all candles given) and Before, the
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
+    """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
-    without them that day's last candle and the prices as they were. attrs["base"]: how many candles come before now_day's."""
-    if daily is not None:
+    without them that day's last candle and the prices as they were. attrs["base"]: how many candles
+    come before now_day's; "minutes"."""
+    if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
     closes = None if daily is None else daily["Close"]
+    past, now_day, show = bars(past, minutes, regular), bars(now_day, minutes, regular), KINDS[minutes]["days"][-1]
     df = pd.concat([d for d in (past, now_day) if len(d)])
     c, days = df["Close"], pd.Series(df.index.date, index=df.index)
     df = df.assign(**{"EMA(9)": c.ewm(span=9, adjust=False).mean(), "SMA(21)": c.rolling(21).mean(), "SMA(50)": c.rolling(50).mean(),
-                      "VWAP": float("nan") if ticker.startswith("^") or ticker.endswith("-USD") else vwap(df)})      # (an index has no volume of its own, Yahoo's for coins jumps about)
+                      "VWAP": float("nan") if minutes >= 240 or ticker.startswith("^") or ticker.endswith("-USD") else vwap(df)})      # (with two candles a day it says nothing; an index has no volume of its own, Yahoo's for coins jumps about)
     last = c.groupby(df.index.date).last()
     official = {} if closes is None else {pd.Timestamp(d).date(): float(v) for d, v in closes.items() if v == v}
     order = list(last.index)
     before = {d: official.get(p, float(last[p])) for p, d in zip(order, order[1:])}
     df["Before"] = days.map(before).astype(float)
-    df = df[days.isin(order[-DAYS[-1]:])]
-    df.attrs = {"base": len(df) - len(now_day)}
+    df = df[days.isin(order[-show:])]
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes}
     return df
 
 
@@ -214,23 +260,28 @@ def _json(x) -> str:
     return json.dumps(x).replace("<", "\\u003c")            # st.html drops a script that holds a tag
 
 
-def live_update(df: pd.DataFrame, key: str) -> dict:
-    """What a refresh sends to the chart on the page: today's candles. key: the chart's title. The page: window.__lvLive[HEAD](answer);
-    False when the chart is another ticker's or began on another day."""
+def _key(df: pd.DataFrame, name: str) -> str:
+    return f"{name} {KINDS[df.attrs['minutes']]['head']}"
+
+
+def live_update(df: pd.DataFrame, name: str) -> dict:
+    """What a refresh sends to the chart on the page: today's candles. name: as given to chart_div. The page: window.__lvLive[HEAD](answer);
+    False when the chart is another ticker's or kind, or began on another day."""
     base = df.attrs["base"]
-    return {"key": key, "base": base, "first": df.index[0].isoformat(), **_series(df.iloc[base:])}
+    return {"key": _key(df, name), "base": base, "first": df.index[0].isoformat(), **_series(df.iloc[base:])}
 
 
-def chart_div(df: pd.DataFrame, key: str, zones: list[dict], height: int = 560, heading: str | None = None, lib_url: str | None = None,
-              dom_id: str = "chart-5min") -> str:
-    """The chart as a piece of the page (st.html with JavaScript, or any page). heading: the CSS selector of an element whose text says the
+def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560, heading: str | None = None, lib_url: str | None = None,
+              dom_id: str = "chart-intraday") -> str:
+    """The chart as a piece of the page (st.html with JavaScript, or any page). name: the ticker. heading: the CSS selector of an element whose text says the
     period shown. plotly.js loads once, shared with the other charts of the page (lib_url: another copy, for tests)."""
     from plotly.offline import get_plotlyjs_version
+    kind = KINDS[df.attrs["minutes"]]
     since = lambda z: next((i for i, t in enumerate(df.index) if t.date() >= pd.Timestamp(z["since"]).date()), len(df)) if z.get("since") is not None else -1000
     bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink")}, "x0": since(z)} for z in zones]
     right = max([58] + [round(len(z["label"] or "") * 5.7) + 12 for z in bands if not z["fill"]])
-    run = _JS % dict(id=json.dumps(dom_id), key=_json(key), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
-                     zones=_json(bands), days=json.dumps(DAYS), colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
+    run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
+                     zones=_json(bands), days=json.dumps(kind["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
                      height=int(height), right=right, head=json.dumps(HEAD), heading=json.dumps(heading))
     cdn = lib_url or f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
     loader = ("(function(){ function run(){ " + run + " }\n"
@@ -245,7 +296,7 @@ def chart_div(df: pd.DataFrame, key: str, zones: list[dict], height: int = 560, 
 
 _JS = r"""
   var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s;
-  var DAYS = %(days)s, COLORS = %(colors)s, PAD = 3, busy = false;
+  var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, busy = false;
   if (!gd) return;
   function N(){ return S.c.length; }
   function starts(){ var out = []; S.day.forEach(function(d, i){ if (d !== S.day[i - 1]) out.push(i); }); return out; }
@@ -253,8 +304,8 @@ _JS = r"""
   // the views a double click goes through: [left edge, name]; the right edge is always end()
   function steps(){
     var st = starts(), out = [];
-    DAYS.forEach(function(k){ if (k < st.length) out.push([st[st.length - k] - 0.7, k + " days"]); });
-    out.push([-0.7, st.length + (st.length === 1 ? " day" : " days")]); return out;
+    DAYS.forEach(function(k, n){ if (k < st.length) out.push([st[st.length - k] - 0.7, NAMES[n]]); });
+    out.push([-0.7, st.length === DAYS[DAYS.length - 1] ? NAMES[NAMES.length - 1] : st.length + (st.length === 1 ? " day" : " days")]); return out;
   }
   function fitY(a, b){
     var lo = Infinity, hi = -Infinity;
@@ -267,14 +318,14 @@ _JS = r"""
   // the axis: days, or with few days in view Central times, the day under its first candle
   function ticks(a, b){
     var from = Math.max(0, Math.ceil(a)), to = Math.min(N() - 1, Math.floor(b)), st = starts().filter(function(i){ return i >= from && i <= to; }), vals = [], text = [];
-    if (to - from > 300 || (st.length > 2 && to - from > 200)) {
+    if (MIN >= 240 || st.length > 3 || (to - from) * MIN > 1500 || (st.length > 2 && (to - from) * MIN > 1000)) {
       var left = Infinity; st = st.reverse().filter(function(i){ if ((left - i) * wide() / (b - a) < 48) return false; left = i; return true; }).reverse();      // (a day too close to the next one, after a short day or in a narrow window, has no name)
       return {"xaxis.tickvals": st, "xaxis.ticktext": st.map(function(i){ return S.day[i]; })};
     }
-    var every = [5, 10, 15, 30, 60, 120].find(function(m){ return (to - from) * 5 / m <= Math.min(16, wide() / 55); }) || 240;
+    var every = [5, 10, 15, 30, 60, 120].find(function(m){ return m >= MIN && (to - from) * MIN / m <= Math.min(16, wide() / 55); }) || 240;
     for (var i = from; i <= to; i++) {
       var first = st.indexOf(i) >= 0;
-      if (first || (S.min[i] %% every === 0 && !st.some(function(s){ return i > s && (i - s) * 5 < every * 0.6; }))) { vals.push(i); text.push(clock(S.min[i]) + (first || !vals[1] ? "\u003cbr>" + S.day[i] : "")); }
+      if (first || (S.min[i] %% every === 0 && !st.some(function(s){ return i > s && (i - s) * MIN < every * 0.6; }))) { vals.push(i); text.push(clock(S.min[i]) + (first || !vals[1] ? "\u003cbr>" + S.day[i] : "")); }
     }
     return {"xaxis.tickvals": vals, "xaxis.ticktext": text};
   }
@@ -293,7 +344,7 @@ _JS = r"""
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
       return {type: "rect", xref: "x", yref: "y", x0: z.x0, x1: 1e5, y0: z.low, y1: z.high, layer: "below", opacity: z.fill ? 0.12 : 1,
               fillcolor: z.fill ? z.color : "rgba(0,0,0,0)", line: {color: c, width: z.fill ? 0.5 : 1.4, dash: z.dash || "solid"}};
-    }).concat(starts().slice(1).map(function(i){                    // a thin line where a day begins
+    }).concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)
       return {type: "line", xref: "x", yref: "paper", x0: i - 0.5, x1: i - 0.5, y0: 0, y1: 1, layer: "below", line: {color: "rgba(0,0,0,0.25)", width: 1, dash: "dot"}};
     }));
   }
@@ -316,7 +367,7 @@ _JS = r"""
     var el = %(heading)s && document.querySelector(%(heading)s); if (!el) return;
     var at = steps().find(function(s){ return near(a, s[0]) && near(b, end()); }), i = Math.max(0, Math.ceil(a)), j = Math.min(N() - 1, Math.floor(b));
     var name = at ? at[1] : S.day[i] + " " + clock(S.min[i]) + " to " + S.day[j] + " " + clock(S.min[j]);
-    var text = "5 minutes (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    var text = %(title)s + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;
   }
   function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y)}, ticks(a, b)); }

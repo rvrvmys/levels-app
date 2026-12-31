@@ -35,9 +35,9 @@ Labels count tips, bases, rejections, supports and visits.</p>
 (RBR, DBR, RBD, DBD).</p>
 <p>A <b>dashed</b> zone is one price broke through today (this week on the weekly chart); one price is still inside stays solid; a
 <b>blinking</b> one is a breakout. Labels are short: point at one for its full description.</p>
-<h5>5 minutes</h5>
-<p>The <i>5 min</i> box adds a chart over the daily one: the last 2 days of 5-minute candles, regular hours, Central time; a double click shows 5 and 10 days.
-EMA 9, SMA 21, SMA 50 and VWAP (from each day's open), with the daily chart's 6-month zones.</p>
+<h5>Intraday: 5, 15 and 30 minutes, 4 hours</h5>
+<p>The <i>Intraday</i> list adds a chart over the daily one, in regular hours and Central time. A double click
+shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, SMA 21, SMA 50 and VWAP (from each day's open, not on 4 hours), with the daily chart's 6-month zones.</p>
 <h5>Volume</h5>
 <p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -58,8 +58,10 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
             "[class*='st-key-toprow'] [data-testid='stColumn'], [class*='st-key-head_'] [data-testid='stColumn'] {flex: 0 0 auto !important; width: auto !important; min-width: 0} "
-            "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} [class*='st-key-toprow'] [data-testid='stHorizontalBlock'] {column-gap: 0.85rem} [class*='st-key-toprow'] {width: calc(100%% + 4rem) !important; max-width: none !important; margin-right: -4rem} "
+            "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} [class*='st-key-toprow'] [data-testid='stHorizontalBlock'] {column-gap: 0.5rem} [class*='st-key-toprow'] {width: calc(100%% + 4rem) !important; max-width: none !important; margin-right: -4rem} "
             ".lvtime {font-size: 0.875rem; white-space: nowrap; line-height: 30px} "
+            "[class*='st-key-toprow'] div[data-testid='stSelectbox'] {width: 108px} [class*='st-key-toprow'] div[data-testid='stSelectbox'] div[role='group'] {height: 30px; min-height: 30px} "
+            "[class*='st-key-toprow'] div[data-testid='stSelectbox'] input {font-size: 0.875rem; padding: 0 0 0 8px; cursor: pointer} [class*='st-key-toprow'] div[data-testid='stSelectbox'] button {padding: 0 4px; min-width: 0} "
             "[class*='st-key-toprow'] div[data-testid='stTextInput'] {width: 80px} [class*='st-key-toprow'] label p {white-space: nowrap} "   # content-sized, never cut off
             "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
             "div[data-testid='stTextInput'] input {height: 30px; padding: 2px 8px} "
@@ -171,15 +173,23 @@ def five_today(ticker: str):
     return intraday.today(ticker, tradier_name(ticker), quotes._secret("TRADIER_TOKEN"))
 
 
-def five_minutes(ticker: str, daily) -> tuple:
-    """(the 5-minute chart's candles, notes); daily: the daily bars, for the official closes and their dividend-adjusted scale (the zones')."""
-    past, notes = five_history(ticker, datetime.now(quotes.NY).date())
-    return intraday.frame(ticker, past, five_today(ticker), daily), notes
+@st.cache_data(ttl=3600, show_spinner=False)
+def five_longer(ticker: str, day) -> tuple:
+    """The same and Yahoo's hourly candles before them, for the 4-hour chart."""
+    past, notes = five_history(ticker, day)
+    past, more = intraday.longer(ticker, past, intraday.us_hours(ticker, tradier_name(ticker)))
+    return past, notes + more
+
+
+def five_minutes(ticker: str, daily, minutes: int) -> tuple:
+    """(the candles of so many minutes, notes); daily: the daily bars, for the official closes and their dividend-adjusted scale (the zones')."""
+    past, notes = (five_longer if minutes >= 240 else five_history)(ticker, datetime.now(quotes.NY).date())
+    return intraday.frame(ticker, past, five_today(ticker), daily, minutes, intraday.us_hours(ticker, tradier_name(ticker))), notes
 
 
 def five_drawn(five) -> tuple:
     """Which days a drawn chart holds: a refresh in place needs the same ones."""
-    return five.index[0], five.attrs["base"]
+    return five.attrs["minutes"], five.index[0], five.attrs["base"]
 
 
 def as_bands(zones: list, sd_zones: list, txt: list) -> list[dict]:
@@ -217,13 +227,13 @@ def live(ticker: str):
                     updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}")
                 if seen.get("lv_five") and (intraday.moving() or not intraday.us_hours(ticker, tradier_name(ticker))):
                     try:
-                        five = five_minutes(ticker, data["Daily"])[0]
+                        five = five_minutes(ticker, data["Daily"], seen["lv_five"][0])[0]
                         if five.attrs["base"] < len(five):   # today has candles
                             if seen["lv_five"] != five_drawn(five):
                                 st.rerun()                   # drawn without them: the days shown have moved on
-                            updates[intraday.HEAD] = intraday.live_update(five, f"{ticker} 5 min")
+                            updates[intraday.HEAD] = intraday.live_update(five, ticker)
                     except Exception:                        # the other charts still get theirs
-                        failed = " (5 min failed)"
+                        failed = " (intraday failed)"
                 script = charts.live_script(updates)
         except Exception:                                    # the next check may work
             failed = " (the last check failed)"
@@ -241,7 +251,7 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
       return;
     }
     var typing = tag === "textarea" || tag === "select" || (t && t.isContentEditable) ||
-                 (tag === "input" && !/^(checkbox|radio|button|submit|range)$/i.test(t.type || ""));
+                 (tag === "input" && !/^(checkbox|radio|button|submit|range)$/i.test(t.type || "") && t.getAttribute("aria-label") !== "Intraday chart");   // (its list is clicked)
     if (typing) return;              // a box being typed in; after a checkbox click the keys still go to the ticker
     if (!/^[A-Za-z0-9.^-]$/.test(e.key)) return;
     var box = document.querySelector("input[aria-label='Ticker']");
@@ -271,7 +281,8 @@ connect_atr = row[6].number_input("Connect", min_value=0.001, max_value=3.0, val
 box_atr = row[7].number_input("Box cap", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05, format="%.2f",
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
-show_five = row[5].checkbox("5 min", value=False)        # the 5-minute chart, over the daily one (owner, 2026-12-31)
+five_kind = row[5].selectbox("Intraday chart", [0, *intraday.KINDS], label_visibility="collapsed", key="lv_kind",
+                             format_func=lambda m: intraday.KINDS[m]["head"] if m else "Intraday off")     # the chart over the daily one (owner, 2026-12-31: a dropdown)
 auto = row[8].checkbox("Auto refresh", value=False, help="Every 30 seconds, 3 AM to 7 PM Central on trading days: a new quote for the newest "
                        "candle, its averages and the AH / Pre line. Your zoom stays. Zones change only with Show charts. Last fetch: Central time.")   # owner, 2026-12-31
 try:
@@ -290,7 +301,8 @@ if pressed:                                            # always a new quote and 
     st.session_state["lv_presses"] = st.session_state.get("lv_presses", 0) + 1
     load.clear(ticker)
     five_today.clear(ticker)
-    five_history.clear(ticker, datetime.now(quotes.NY).date())      # after a failed download too
+    for kept in (five_history, five_longer):            # after a failed download too
+        kept.clear(ticker, datetime.now(quotes.NY).date())
     if not (pricefeed.tradier_symbol(ticker) or ticker in quotes.INDEX_AT_TRADIER):      # today's price is in Yahoo's bars
         history.clear(ticker)
 try:
@@ -310,7 +322,7 @@ with row[10]:
     st.fragment(live, run_every=AUTO_SECONDS if auto else None)(ticker)
 
 ah = next((df.attrs["ah"] for df in data.values() if df.attrs.get("ah")), None)   # the last after-hours or premarket trade: a line on both charts, nothing else uses it
-five_box = st.container() if show_five else None       # over the daily chart, whose zones it shows
+five_box = st.container() if five_kind else None       # over the daily chart, whose zones it shows
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
     head.markdown(f"<div class='lvsub lvsub-{tf}'>{tf} ({'6 months' if tf == 'Daily' else '1 year'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20); the chart writes the period it shows into it (charts.period_names)
@@ -321,21 +333,21 @@ for tf, cfg in lv.TIMEFRAMES.items():
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
-    if tf == "Daily" and show_five:
+    if tf == "Daily" and five_kind:
         with five_box:
             head, hbox, _ = st.container(key="head_five").columns(3, vertical_alignment="center")
-            head.markdown("<div class='lvsub lvsub-five'>5 minutes (2 days)</div>", unsafe_allow_html=True)
+            head.markdown("<div class='lvsub lvsub-five'>{title} ({names[0]})</div>".format(**intraday.KINDS[five_kind]), unsafe_allow_html=True)
             tall = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_five_{ticker}")
             try:
-                with st.spinner(f"Loading {ticker}'s 5-minute candles…"):
-                    five, notes = five_minutes(ticker, data[tf])
+                with st.spinner(f"Loading {ticker}'s {intraday.KINDS[five_kind]['head']} candles…"):
+                    five, notes = five_minutes(ticker, data[tf], five_kind)
                 if notes:
                     st.caption(" · ".join(notes))
-                st.html(intraday.chart_div(five, f"{ticker} 5 min", as_bands(*periods[0]), int(560 * tall / 100), ".lvsub-five")
+                st.html(intraday.chart_div(five, ticker, as_bands(*periods[0]), int(560 * tall / 100), ".lvsub-five")
                         + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)
                 st.session_state["lv_five"] = five_drawn(five)
             except Exception as exc:
-                st.warning(f"Could not draw the 5-minute chart for {ticker}: {exc}")
+                st.warning(f"Could not draw the {intraday.KINDS[five_kind]['head']} chart for {ticker}: {exc}")
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
     args = (shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),

@@ -36,29 +36,29 @@ def test_sessions_and_when_candles_move():
 
 
 def test_history_is_tradiers_and_a_day_it_lacks_yahoos(monkeypatch):
-    days = intraday.sessions(AT(31, 11), 12)[:-1]
-    assert len(days) == 11
+    days = intraday.sessions(AT(31, 11), intraday.FINE_DAYS)[:-1]
+    assert len(days) == intraday.FINE_DAYS - 1
     asked = []
 
     def get(url, params, headers=None, timeout=None):
         asked.append(params)
-        return _answer(pd.concat([_day(d, 42 if d.day == 24 else 78) for d in days if d.day != 29] + [_day("2026-12-24", 47).iloc[42:]]))      # stale rows after a short day
+        return _answer(pd.concat([_day(d, 42 if d in (date(2026, 12, 24), date(2026, 11, 27)) else 78) for d in days if d.day != 29] + [_day("2026-12-24", 47).iloc[42:]]))      # stale rows after a short day
     monkeypatch.setattr(pricefeed, "_get", get)
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d, price=50.0) for d in days]).drop(columns="Vwap"))
     df, notes = intraday.history("^SPX", "SPX", "x", AT(31, 11))
     assert asked[0]["symbol"] == "SPX" and asked[0]["start"] == f"{days[0]} 09:30" and asked[0]["end"] == "2026-12-30 16:00" and len(asked) == 1
     n = df.groupby(df.index.date).size()
-    assert list(n.index) == days and n[date(2026, 12, 24)] == 42 and set(n.drop(date(2026, 12, 24))) == {78}
-    assert set(df.loc["2026-12-29", "Open"]) == {50.0} and set(df.loc["2026-12-30", "Open"]) == {100.0} and notes == ["5 min: 12/29 is not at Tradier, from Yahoo"]
+    assert list(n.index) == days and n[date(2026, 12, 24)] == 42 and n[date(2026, 11, 27)] == 42 and set(n.drop([date(2026, 12, 24), date(2026, 11, 27)])) == {78}
+    assert set(df.loc["2026-12-29", "Open"]) == {50.0} and set(df.loc["2026-12-30", "Open"]) == {100.0} and notes == ["Intraday: 12/29 is not at Tradier, from Yahoo"]
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: intraday.EMPTY)
-    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["5 min: nobody has 12/29, it is left out"]
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["Intraday: nobody has 12/29, it is left out"]
     monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(pd.concat([_day(d) for d in days[-2:]])))
     assert intraday.history("NEW", "NEW", "x", AT(31, 11))[1] == []                                              # listed two days ago
     monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     with pytest.raises(ValueError):
         intraday.history("NVDA", "NVDA", "x", AT(31, 11))
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d) for d in days]))
-    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["5 min: Tradier did not answer, the finished days are Yahoo's"]
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["Intraday: Tradier did not answer, the finished days are Yahoo's"]
 
 
 def test_today_is_tradiers_then_yahoos_and_nothing_before_the_open(monkeypatch):
@@ -87,10 +87,10 @@ def test_frame_vwap_and_the_change_on_the_day():
 
 def test_the_page_piece_and_the_refresh():
     df = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2))
-    html = intraday.chart_div(df, "NVDA 5 min", [dict(low=99, high=101, color="#D32F2F", label="Supply 99.00–101.00", since=pd.Timestamp("2026-12-31"), blink=True)])
+    html = intraday.chart_div(df, "NVDA", [dict(low=99, high=101, color="#D32F2F", label="Supply 99.00–101.00", since=pd.Timestamp("2026-12-31"), blink=True)])
     script = html.split("<script>")[1].split("</script>")[0]
     assert "<br" not in script and "<span" not in script and "NaN" not in script and '"x0": 78' in script              # st.html drops a script with a tag in it
-    u = intraday.live_update(df, "NVDA 5 min")
+    u = intraday.live_update(df, "NVDA")
     assert u["base"] == 78 and len(u["c"]) == 2 == len(u["lines"]["VWAP"]) and u["min"] == [510, 515] and u["day"][0] == "Dec 31"      # 8:30 Central
     assert "8:35 AM" in u["text"][1] and "+0.00%" in u["text"][1]
 
@@ -103,20 +103,53 @@ def test_finished_days_take_the_daily_bars_scale():
     daily.iloc[1, [0, 3]] = [97.0, 90.0]                                            # a day where they disagree: the next day's scale
     df = intraday.as_daily(past, daily)
     assert df.loc["2026-12-16", "High"].iloc[0] == pytest.approx(101 * 0.99675) and df.loc["2026-12-16", "Vwap"].iloc[0] == pytest.approx(99.675)
-    assert set(df.loc["2026-12-17", "High"]) == {101.0} and set(df.loc["2026-12-18":, "High"]) == {101.0} and set(df["Volume"]) == {1000.0}
+    assert df.loc["2026-12-17", "High"].max() == pytest.approx(101 * 0.99675) and set(df.loc["2026-12-17", "Low"]) == {99.0}      # its own scale, but not past the day's high
+    assert set(df.loc["2026-12-18":, "High"]) == {101.0} and set(df["Volume"]) == {1000.0}
     split = intraday.as_daily(past, daily.assign(**{c: v for c, v in zip(["Open", "High", "Low", "Close"], (50.0, 50.5, 49.5, 50.25))}))
     assert set(split["Open"]) == {50.0} and set(split["Volume"]) == {2000.0}
     assert intraday.as_daily(past, daily.iloc[:0]).equals(past) and intraday.as_daily(intraday.EMPTY, daily).empty
 
 
 def test_a_half_delivered_day_and_a_failed_yahoo(monkeypatch):
-    days = intraday.sessions(AT(31, 11), 12)[:-1]
-    full = lambda d: 42 if d.day == 24 else 78
+    days = intraday.sessions(AT(31, 11), intraday.FINE_DAYS)[:-1]
+    full = lambda d: 42 if d in (date(2026, 12, 24), date(2026, 11, 27)) else 78
     monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(pd.concat([_day(d, 30 if d.day == 29 else full(d)) for d in days])))
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d, full(d), price=50.0) for d in days]).drop(columns="Vwap"))
     df, notes = intraday.history("NVDA", "NVDA", "x", AT(31, 11))
     assert len(df.loc["2026-12-29"]) == 78 and set(df.loc["2026-12-29", "Open"]) == {50.0} and set(df.loc["2026-12-28", "Open"]) == {100.0}
-    assert notes == ["5 min: 12/29 is not whole at Tradier, from Yahoo"]
+    assert notes == ["Intraday: 12/29 is not whole at Tradier, from Yahoo"]
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: (_ for _ in ()).throw(OSError("down")))
     df, notes = intraday.history("NVDA", "NVDA", "x", AT(31, 11))
     assert len(df.loc["2026-12-29"]) == 30 and notes == []
+
+
+def test_longer_candles_are_joined_from_the_open_and_never_across_days():
+    a = pd.concat([_day("2026-12-24", 42), _day("2026-12-30")])
+    a["Close"], a["High"] = range(len(a)), [101.0] * 41 + [110.0] + [101.0] * 78
+    n = lambda m: intraday.bars(a, m).groupby(lambda t: t.date()).size().tolist()
+    assert [n(m) for m in intraday.KINDS] == [[42, 78], [14, 26], [7, 13], [1, 2]]
+    four = intraday.bars(a, 240)
+    assert [f"{t:%d %H:%M}" for t in four.index] == ["24 09:30", "30 09:30", "30 13:30"]
+    assert list(four["Close"]) == [41, 42 + 47, 42 + 77] and list(four["High"]) == [110.0, 101.0, 101.0] and list(four["Volume"]) == [42000, 48000, 30000]
+    assert list(four["Vwap"]) == [100.0] * 3 and intraday.bars(intraday.EMPTY, 240).empty
+    hourly = _day("2026-12-29").iloc[::12]                                          # hourly candles start at 9:30 too
+    assert [f"{t:%H:%M}" for t in intraday.bars(hourly, 240).index] == ["09:30", "13:30"]
+    coin = pd.DataFrame({k: 1.0 for k in intraday.FIELDS}, index=pd.date_range("2026-12-30", periods=288, freq="5min", tz=intraday.NY))
+    assert len(intraday.bars(coin, 240, False)) == 6
+
+
+def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
+    days = intraday.sessions(AT(31, 11), intraday.LONG_DAYS)
+    past = pd.concat([_day(d) for d in days[-5:-1]])
+    lost = days[-30]
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p, i="5m": pd.concat([_day(d, price=50.0).iloc[::12] for d in days[:-1] if d != lost]).drop(columns="Vwap"))
+    df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
+    assert notes == [f"4 hour: nobody has {lost:%m/%d}, left out"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
+    assert set(df["Open"][df.index.date >= days[-5]]) == {100.0} and set(df["Open"][df.index.date < days[-5]]) == {50.0}      # the newest stay Tradier's
+    f = intraday.frame("NVDA", df, _day("2026-12-31", 2), minutes=240)
+    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240} and f["SMA(50)"].notna().all() and f["VWAP"].isna().all()
+    u = intraday.live_update(f, "NVDA")
+    assert u["key"] == "NVDA 4 hour" and len(u["c"]) == 1 and "4 hours" in intraday.chart_div(f, "NVDA", [])
+    monkeypatch.setattr(intraday, "yahoo", lambda *a: (_ for _ in ()).throw(OSError("down")))
+    df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
+    assert df is past and "failed (OSError)" in notes[0]
