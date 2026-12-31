@@ -13,8 +13,8 @@ def _compute():
     """app.py's compute, without running the page."""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8"))
     names = {a.asname or a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
-    assert {"pd", "charts", "lv", "wb"} <= names                              # what it uses is imported by the page
-    space = dict(pd=pd, charts=charts, lv=lv, wb=wb)
+    assert {"charts", "lv", "wb"} <= names                              # what it uses is imported by the page
+    space = dict(charts=charts, lv=lv, wb=wb)
     exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("compute", "bars_shown", "averages")], []), "app.py", "exec"), space)
     return space["compute"]
 
