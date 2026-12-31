@@ -172,9 +172,9 @@ def five_today(ticker: str):
 
 
 def five_minutes(ticker: str, daily) -> tuple:
-    """(the 5-minute chart's candles, notes); daily: the daily bars, for the official closes."""
+    """(the 5-minute chart's candles, notes); daily: the daily bars, for the official closes and their dividend-adjusted scale (the zones')."""
     past, notes = five_history(ticker, datetime.now(quotes.NY).date())
-    return intraday.frame(ticker, past, five_today(ticker), daily["Close"]), notes
+    return intraday.frame(ticker, past, five_today(ticker), daily), notes
 
 
 def five_drawn(five) -> tuple:
@@ -290,6 +290,7 @@ if pressed:                                            # always a new quote and 
     st.session_state["lv_presses"] = st.session_state.get("lv_presses", 0) + 1
     load.clear(ticker)
     five_today.clear(ticker)
+    five_history.clear(ticker, datetime.now(quotes.NY).date())      # after a failed download too
     if not (pricefeed.tradier_symbol(ticker) or ticker in quotes.INDEX_AT_TRADIER):      # today's price is in Yahoo's bars
         history.clear(ticker)
 try:

@@ -67,7 +67,7 @@ def yahoo(ticker: str, period: str) -> pd.DataFrame:
 
 
 def tradier(symbol: str, first: date, last: date, token: str) -> pd.DataFrame:
-    """The regular-session candles of those days, in one request (Tradier keeps about 40 days); the forming one too, in real time. 
+    """The regular-session candles of those days, in one request (Tradier keeps about 40 days); the forming one too, in real time.
     Vwap: each candle's own volume-weighted price (none for an index)."""
     text = pricefeed._get(pricefeed.TRADIER_HOST + "/v1/markets/timesales",
                           {"symbol": symbol, "interval": "5min", "start": f"{first} 09:30", "end": f"{last} 16:00", "session_filter": "open"},
@@ -92,20 +92,30 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
             df = tradier(symbol, days[0], days[-1], token)
         except Exception:  # noqa: BLE001                         # Yahoo then
             pass
-    have = set(df.index.date)
-    if not regular or any(d not in have for d in days):
-        more = yahoo(ticker, "1mo")
-        more = more[[t.date() < now.date() and t.date() not in have for t in more.index]]
+    size = lambda d: (pricefeed.session_close(d) - datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY)) // timedelta(minutes=5)
+    count = lambda x: x.groupby(x.index.date).size().to_dict() if len(x) else {}
+    have = count(df)
+    short = [d for d in days if have.get(d, 0) < 0.9 * size(d)]      # missing, or with holes (a stock that seldom trades has them too)
+    if not regular or short:
+        try:
+            more = yahoo(ticker, "1mo")
+        except Exception:  # noqa: BLE001
+            if df.empty:
+                raise
+            more = EMPTY                                           # what Tradier has is drawn
         if regular:
             more = _regular(more)
-            more = more[[t.date() in days for t in more.index]]
-            for d in [d for d in days if d not in have]:
-                if d not in set(more.index.date):
-                    if min(have | set(more.index.date), default=d) >= d:
-                        continue                                  # before a new listing's first day
-                    notes.append(f"5 min: nobody has {d:%m/%d}, it is left out")
-                elif len(df):
-                    notes.append(f"5 min: {d:%m/%d} is not at Tradier, from Yahoo")
+            there = count(more)
+            take = {d for d in short if there.get(d, 0) > 1.1 * have.get(d, 0)}
+            first = min([*have, *there], default=now.date())          # (nothing is missing before a new listing's first day)
+            notes += [f"5 min: nobody has {d:%m/%d}, it is left out" for d in short if d > first and not have.get(d) and d not in take]
+            if df.empty and symbol and token:
+                notes.append("5 min: Tradier did not answer, the finished days are Yahoo's")
+            else:
+                notes += [f"5 min: {d:%m/%d} is not {'whole ' if have.get(d) else ''}at Tradier, from Yahoo" for d in short if d in take and symbol and token]
+            df, more = df[~pd.Index(df.index.date).isin(take)], more[pd.Index(more.index.date).isin(take)]
+        else:
+            more = more[more.index.date < now.date()]
         df = pd.concat([d for d in (df, more) if len(d)] or [EMPTY]).sort_index()
     if df.empty:
         raise ValueError(f"no 5-minute candles for {ticker}")
@@ -139,10 +149,33 @@ def vwap(df: pd.DataFrame) -> pd.Series:
     return (typical * df["Volume"]).groupby(day).cumsum() / volume.where(volume > 0)
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, closes: pd.Series | None = None) -> pd.DataFrame:
+def as_daily(df: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
+    """Finished days on the daily bars' scale. Those are net of later dividends and splits, 5-minute candles are not (SPY before its
+    12/18/2026 dividend: 0.33% too high for the daily zones). Each day's factor is what most of its open, high, low and close say; a day
+    where they disagree takes the next day's."""
+    if df.empty:
+        return df
+    g = df.groupby(df.index.date).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"})
+    bars = daily[FIELDS[:4]].set_axis([pd.Timestamp(t).date() for t in daily.index])
+    bars, factor, by = bars[~bars.index.duplicated(keep="last")], 1.0, {}
+    for d in reversed(g.index):
+        if d in bars.index:
+            low, high = sorted(v for v in (bars.loc[d] / g.loc[d]))[1:3]
+            if high - low <= 0.0005 * high:                       # (False for a blank too)
+                factor = (low + high) / 2 if abs((low + high) / 2 - 1) > 0.0005 else 1.0
+        by[d] = factor
+    f = pd.Series([by[d] for d in df.index.date], index=df.index)
+    prices = [c for c in FIELDS[:4] + ["Vwap"] if c in df]
+    return df.assign(**{c: df[c] * f for c in prices}, Volume=df["Volume"].where((f - 1).abs() < 0.1, df["Volume"] / f))      # (a split changes the volumes)
+
+
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None) -> pd.DataFrame:
     """The chart's candles, the last DAYS[-1] days, with a column for each of LINES (worked out over all candles given) and Before, the
-    close of the day before: closes (daily, by date: the official ones) or else that day's last candle. attrs["base"]: how many candles
-    come before now_day's."""
+    close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
+    without them that day's last candle and the prices as they were. attrs["base"]: how many candles come before now_day's."""
+    if daily is not None:
+        past = as_daily(past, daily)
+    closes = None if daily is None else daily["Close"]
     df = pd.concat([d for d in (past, now_day) if len(d)])
     c, days = df["Close"], pd.Series(df.index.date, index=df.index)
     df = df.assign(**{"EMA(9)": c.ewm(span=9, adjust=False).mean(), "SMA(21)": c.rolling(21).mean(), "SMA(50)": c.rolling(50).mean(),
@@ -174,7 +207,7 @@ def _series(df: pd.DataFrame) -> dict:
     at = df.index.tz_convert(CENTRAL)
     num = lambda s: [None if v != v else round(float(v), 4) for v in s]
     return {**{k[0].lower(): num(df[k]) for k in FIELDS[:4]}, "text": [_hover(r, t) for r, t in zip(df.itertuples(), at)],
-            "day": [f"{t:%b} {t.day}" for t in at], "min": [t.hour * 60 + t.minute for t in at], "lines": {k: num(df[k]) for k in LINES}}
+            "day": [f"{t:%b} {t.day}" for t in df.index], "min": [t.hour * 60 + t.minute for t in at], "lines": {k: num(df[k]) for k in LINES}}
 
 
 def _json(x) -> str:
@@ -230,11 +263,15 @@ _JS = r"""
     var pad = (hi - lo || hi * 0.002) * 0.05; return [lo - pad, hi + pad];
   }
   function clock(m){ return ((m / 60 | 0) + 11) %% 12 + 1 + ":" + ("0" + m %% 60).slice(-2); }
+  function wide(){ return Math.max(100, (gd.clientWidth || 1200) - 60 - %(right)s); }
   // the axis: days, or with few days in view Central times, the day under its first candle
   function ticks(a, b){
     var from = Math.max(0, Math.ceil(a)), to = Math.min(N() - 1, Math.floor(b)), st = starts().filter(function(i){ return i >= from && i <= to; }), vals = [], text = [];
-    if (to - from > 300 || (st.length > 2 && to - from > 200)) return {"xaxis.tickvals": st, "xaxis.ticktext": st.map(function(i){ return S.day[i]; })};
-    var every = [5, 10, 15, 30, 60, 120].find(function(m){ return (to - from) * 5 / m <= 16; }) || 240;
+    if (to - from > 300 || (st.length > 2 && to - from > 200)) {
+      var left = Infinity; st = st.reverse().filter(function(i){ if ((left - i) * wide() / (b - a) < 48) return false; left = i; return true; }).reverse();      // (a day too close to the next one, after a short day or in a narrow window, has no name)
+      return {"xaxis.tickvals": st, "xaxis.ticktext": st.map(function(i){ return S.day[i]; })};
+    }
+    var every = [5, 10, 15, 30, 60, 120].find(function(m){ return (to - from) * 5 / m <= Math.min(16, wide() / 55); }) || 240;
     for (var i = from; i <= to; i++) {
       var first = st.indexOf(i) >= 0;
       if (first || (S.min[i] %% every === 0 && !st.some(function(s){ return i > s && (i - s) * 5 < every * 0.6; }))) { vals.push(i); text.push(clock(S.min[i]) + (first || !vals[1] ? "\u003cbr>" + S.day[i] : "")); }
@@ -286,7 +323,7 @@ _JS = r"""
   function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
-  var layout = {title: {text: KEY + " \u2013 daily zones, Central time", x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: %(right)s, t: 80, b: 40},
+  var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: %(right)s, t: 80, b: 40},
     xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
     yaxis: {range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
     shapes: shapes(), annotations: labels(y0), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",

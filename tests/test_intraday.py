@@ -58,7 +58,7 @@ def test_history_is_tradiers_and_a_day_it_lacks_yahoos(monkeypatch):
     with pytest.raises(ValueError):
         intraday.history("NVDA", "NVDA", "x", AT(31, 11))
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d) for d in days]))
-    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == []                                           # Tradier down: all Yahoo's
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["5 min: Tradier did not answer, the finished days are Yahoo's"]
 
 
 def test_today_is_tradiers_then_yahoos_and_nothing_before_the_open(monkeypatch):
@@ -75,7 +75,7 @@ def test_frame_vwap_and_the_change_on_the_day():
     a, b = _day("2026-12-29", vwap=101.0), _day("2026-12-30", vwap=99.0)
     b.iloc[1, b.columns.get_loc("Vwap")], b.iloc[1, b.columns.get_loc("Volume")] = 103.0, 3000.0
     today = _day("2026-12-31", 2).drop(columns="Vwap")
-    df = intraday.frame("NVDA", pd.concat([a, b]), today, pd.Series({pd.Timestamp("2026-12-30"): 100.4}))
+    df = intraday.frame("NVDA", pd.concat([a, b]), today, pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.4}, index=[pd.Timestamp("2026-12-30")]))
     assert list(df.loc["2026-12-30", "VWAP"].iloc[:2]) == [99.0, 102.0] and df["VWAP"].iloc[77] == 101.0             # starts again each day
     assert df["VWAP"].iloc[-1] == pytest.approx((101 + 99 + 100.5) / 3)                                             # no Vwap: the typical price
     assert df["Before"].iloc[-1] == 100.4 and df["Before"].iloc[78] == 100.5 and df.attrs["base"] == 156
@@ -93,3 +93,30 @@ def test_the_page_piece_and_the_refresh():
     u = intraday.live_update(df, "NVDA 5 min")
     assert u["base"] == 78 and len(u["c"]) == 2 == len(u["lines"]["VWAP"]) and u["min"] == [510, 515] and u["day"][0] == "Dec 31"      # 8:30 Central
     assert "8:35 AM" in u["text"][1] and "+0.00%" in u["text"][1]
+
+
+def test_finished_days_take_the_daily_bars_scale():
+    """SPY went ex-dividend on 12/18/2026: the daily bars and zones before it are lower than the raw 5-minute candles."""
+    past = pd.concat([_day(d) for d in ("2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21")])
+    daily = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.5}, index=pd.to_datetime(["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"]))
+    daily.iloc[:2] *= 0.99675
+    daily.iloc[1, [0, 3]] = [97.0, 90.0]                                            # a day where they disagree: the next day's scale
+    df = intraday.as_daily(past, daily)
+    assert df.loc["2026-12-16", "High"].iloc[0] == pytest.approx(101 * 0.99675) and df.loc["2026-12-16", "Vwap"].iloc[0] == pytest.approx(99.675)
+    assert set(df.loc["2026-12-17", "High"]) == {101.0} and set(df.loc["2026-12-18":, "High"]) == {101.0} and set(df["Volume"]) == {1000.0}
+    split = intraday.as_daily(past, daily.assign(**{c: v for c, v in zip(["Open", "High", "Low", "Close"], (50.0, 50.5, 49.5, 50.25))}))
+    assert set(split["Open"]) == {50.0} and set(split["Volume"]) == {2000.0}
+    assert intraday.as_daily(past, daily.iloc[:0]).equals(past) and intraday.as_daily(intraday.EMPTY, daily).empty
+
+
+def test_a_half_delivered_day_and_a_failed_yahoo(monkeypatch):
+    days = intraday.sessions(AT(31, 11), 12)[:-1]
+    full = lambda d: 42 if d.day == 24 else 78
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(pd.concat([_day(d, 30 if d.day == 29 else full(d)) for d in days])))
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d, full(d), price=50.0) for d in days]).drop(columns="Vwap"))
+    df, notes = intraday.history("NVDA", "NVDA", "x", AT(31, 11))
+    assert len(df.loc["2026-12-29"]) == 78 and set(df.loc["2026-12-29", "Open"]) == {50.0} and set(df.loc["2026-12-28", "Open"]) == {100.0}
+    assert notes == ["5 min: 12/29 is not whole at Tradier, from Yahoo"]
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: (_ for _ in ()).throw(OSError("down")))
+    df, notes = intraday.history("NVDA", "NVDA", "x", AT(31, 11))
+    assert len(df.loc["2026-12-29"]) == 30 and notes == []

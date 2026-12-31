@@ -86,7 +86,8 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   side with no gap for nights or weekends; opens with 2 days, a double click shows 5 and 10. EMA 9, SMA 21, SMA 50 and VWAP (from each day's
   open; none for an index or a coin), with the daily chart's 6-month zones; their labels stay in view while a part of the zone is. Hover: the change is from
   the day before's official close. Candles are Tradier's (finished days kept an hour, today's in real time), Yahoo's for a day Tradier lacks and
-  for futures, coins and `^NDX`; every trading day shown is checked. Auto refresh replaces today's candles and adds new ones, the zoom stays.
+  for futures, coins and `^NDX`; every trading day shown is checked, also for holes. Finished days are put on the dividend- and
+  split-adjusted scale of the daily bars (`as_daily`), so that they fit the zones. Auto refresh replaces today's candles and adds new ones, the zoom stays.
   **All of it is `intraday.py`**, which needs only `pricefeed.py` and plotly, no Streamlit: another app copies the file and calls `history`,
   `today`, `frame`, `chart_div` (its first lines say how). `app.py` keeps the cached answers and turns zones into its plain bands (`as_bands`).
 * **Auto refresh** (checkbox, off at first; owner, 2026-12-31): every 30 seconds, 4 AM to 8 PM New York on trading days, a new quote. Only
