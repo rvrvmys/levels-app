@@ -423,22 +423,22 @@ _JS = r"""
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
     }));
   }
-  function dots(y, c){                                                // light dots from the level back over the newest candles, under them (owner, 2026-12-31)
-    return short({type: "line", x0: -REACH, x1: 0}, {y0: y, y1: y}, {layer: "below", opacity: 0.6, line: {color: c, width: 2, dash: "2px,4px"}});
+  function dots(y, c, reach){                                             // light dots from the level back over the newest candles, under them (owner, 2026-12-31)
+    return short({type: "line", x0: -reach, x1: 0}, {y0: y, y1: y}, {layer: "below", opacity: ink(c) === "#111" ? 1 : 0.6, line: {color: c, width: 2, dash: "2px,4px"}});
   }
-  function shapes(){                                                  // after labels(), which says where the names stand
+  function shapes(a, b){                                                 // after labels(), which says where the names stand
     function lead(level, at, c){ return short({type: "line", x0: STRIP, x1: STRIP + LEAD}, {y0: level, y1: at}, {line: {color: c, width: 1}}); }
-    var out = [];
+    var out = [], reach = Math.min(wide(), Math.max(REACH, (PAD + 7.6) * wide() / (b - a)));      // an inch, and 8 candles at least
     ZONES.forEach(function(z){
       if (z.at === null) return;
       var c = z.color, n = parseInt(c.slice(1), 16);
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
       out.push(short({type: "rect", x0: 2, x1: STRIP}, {y0: z.low, y1: z.high}, {opacity: z.fill ? 0.3 : 1, fillcolor: z.fill ? z.color : "rgba(0,0,0,0)",
                                                                               line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}}));
-      out.push(lead(z.mid, z.at, z.color), dots(z.low, z.color), dots(z.high, z.color));
+      out.push(lead(z.mid, z.at, z.color), dots(z.low, z.color, reach), dots(z.high, z.color, reach));
     });
     MARKS.forEach(function(m){
-      if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}), dots(m.price, tone(m)));
+      if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}), dots(m.price, tone(m), reach));
       out.push(lead(m.edge, m.at, tone(m)));
     });
     return out.concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)
@@ -467,14 +467,14 @@ _JS = r"""
     var text = %(title)s + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;
   }
-  function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y), "shapes": shapes()}, ticks(a, b)); }
+  function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y), "shapes": shapes(a, b)}, ticks(a, b)); }
   function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
   var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: RIGHT, t: 80, b: 40},
     xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
     yaxis: {range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
-    annotations: labels(y0), shapes: shapes(), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
+    annotations: labels(y0), shapes: shapes(a0, end()), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
     hoverlabel: {font: {size: 12, color: "#222"}, bgcolor: "#FFF9C4", bordercolor: "#B8A200"}};
   Plotly.newPlot(gd, traces(), layout, {scrollZoom: true, displaylogo: false, doubleClick: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"]});
   heading(a0, end());
@@ -510,7 +510,7 @@ _JS = r"""
     else if (x[1] >= before - 1) { x[0] += N() - before; x[1] += N() - before; }      // zoomed in at the right end: moves along
     if (fitted) y = fitY(x[0], x[1]);
     var lay = Object.assign({}, gd.layout, {annotations: labels(y), xaxis: Object.assign({}, gd.layout.xaxis, {range: x}), yaxis: Object.assign({}, gd.layout.yaxis, {range: y})}), t = ticks(x[0], x[1]);
-    lay.shapes = shapes();                                          // (a mark may have moved or changed its color)
+    lay.shapes = shapes(x[0], x[1]);                                          // (a mark may have moved or changed its color)
     lay.xaxis.tickvals = t["xaxis.tickvals"]; lay.xaxis.ticktext = t["xaxis.ticktext"];
     busy = true; var done = function(){ busy = false; };
     Plotly.react(gd, traces(), lay).then(done, done); heading(x[0], x[1]);
