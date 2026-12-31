@@ -233,7 +233,7 @@ _JS = r"""
   // the axis: days, or with few days in view Central times, the day under its first candle
   function ticks(a, b){
     var from = Math.max(0, Math.ceil(a)), to = Math.min(N() - 1, Math.floor(b)), st = starts().filter(function(i){ return i >= from && i <= to; }), vals = [], text = [];
-    if (to - from > 300) return {"xaxis.tickvals": st, "xaxis.ticktext": st.map(function(i){ return S.day[i]; })};
+    if (to - from > 300 || (st.length > 2 && to - from > 200)) return {"xaxis.tickvals": st, "xaxis.ticktext": st.map(function(i){ return S.day[i]; })};
     var every = [5, 10, 15, 30, 60, 120].find(function(m){ return (to - from) * 5 / m <= 16; }) || 240;
     for (var i = from; i <= to; i++) {
       var first = st.indexOf(i) >= 0;
@@ -287,7 +287,7 @@ _JS = r"""
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
   var layout = {title: {text: KEY + " \u2013 daily zones, Central time", x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(height)s, margin: {l: 60, r: %(right)s, t: 80, b: 40},
-    xaxis: {range: [a0, end()], rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
+    xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false},
     yaxis: {range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
     shapes: shapes(), annotations: labels(y0), showlegend: true, legend: {orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom"}, plot_bgcolor: "white", hovermode: "x", dragmode: "pan",
     hoverlabel: {font: {size: 12, color: "#222"}, bgcolor: "#FFF9C4", bordercolor: "#B8A200"}};
