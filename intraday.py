@@ -67,9 +67,9 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return df[(df[FIELDS[:4]] > 0).all(axis=1)].fillna({"Volume": 0.0}).loc[lambda d: ~d.index.duplicated(keep="last")].sort_index()
 
 
-def yahoo(ticker: str, period: str, interval: str = "5m") -> pd.DataFrame:
+def yahoo(ticker: str, period: str | None, interval: str = "5m", first: date | None = None, last: date | None = None) -> pd.DataFrame:
     import yfinance as yf
-    df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False, actions=False)
+    df = yf.Ticker(ticker).history(**(dict(period=period) if period else dict(start=first, end=last + timedelta(days=1))), interval=interval, auto_adjust=False, actions=False)
     return _clean(df.tz_convert(NY)) if len(df) else EMPTY
 
 
@@ -141,6 +141,16 @@ def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime 
     more = more[more.index.date < first]
     if regular:
         days = [d for d in sessions(now, LONG_DAYS) if d < first]
+        size = lambda d: -(-(pricefeed.session_close(d) - datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY)) // timedelta(hours=1))
+        count = more.groupby(more.index.date).size().to_dict() if len(more) else {}
+        short = [d for d in days if count.get(d, 0) < size(d)]
+        if short:                                                 # its long answers now and then lack days it has: asked for these alone
+            try:
+                again = _regular(yahoo(ticker, None, "60m", short[0], short[-1]))
+                better = {d for d, n in (again.groupby(again.index.date).size().items() if len(again) else ()) if d in short and n > count.get(d, 0)}
+                more = pd.concat([d for d in (more[~pd.Index(more.index.date).isin(better)], again[pd.Index(again.index.date).isin(better)]) if len(d)] or [EMPTY]).sort_index()
+            except Exception:  # noqa: BLE001                     # the first answer then, its gaps are told
+                pass
         there = set(more.index.date)
         gone = [d for d in days if d not in there and d > min(there, default=d)]
         more = more[pd.Index(more.index.date).isin(days)]

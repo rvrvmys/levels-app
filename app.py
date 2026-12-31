@@ -164,7 +164,7 @@ def tradier_name(ticker: str) -> str | None:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def five_history(ticker: str, day) -> tuple:
-    """The finished days before day (New York's date), kept an hour."""
+    """The finished days (intraday.FINE_DAYS) before day (New York's date), kept an hour."""
     return intraday.history(ticker, tradier_name(ticker), quotes._secret("TRADIER_TOKEN"))
 
 
@@ -175,7 +175,7 @@ def five_today(ticker: str):
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def five_longer(ticker: str, day) -> tuple:
-    """The same and Yahoo's hourly candles before them, for the 4-hour chart."""
+    """The same and Yahoo's hourly candles before them (intraday.LONG_DAYS), for the 4-hour chart."""
     past, notes = five_history(ticker, day)
     past, more = intraday.longer(ticker, past, intraday.us_hours(ticker, tradier_name(ticker)))
     return past, notes + more

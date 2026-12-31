@@ -146,6 +146,14 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
     assert notes == [f"4 hour: nobody has {lost:%m/%d}, left out"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
     assert set(df["Open"][df.index.date >= days[-5]]) == {100.0} and set(df["Open"][df.index.date < days[-5]]) == {50.0}      # the newest stay Tradier's
+    asked = []
+
+    def flaky(t, p, i="5m", first=None, last=None):                                                          # the long answer lacks a day, asked alone it comes
+        asked.append((p, first, last))
+        return pd.concat([_day(d, price=50.0).iloc[::12] for d in days[:-1] if p is None or d != lost]).drop(columns="Vwap")
+    monkeypatch.setattr(intraday, "yahoo", flaky)
+    whole, notes = intraday.longer("NVDA", past, now=AT(31, 11))
+    assert notes == [] and sorted(set(whole.index.date)) == days[:-1] and len(asked) == 2 and asked[1][1] <= lost <= asked[1][2] and not whole.index.duplicated().any()
     f = intraday.frame("NVDA", df, _day("2026-12-31", 2), minutes=240)
     assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240} and f["SMA(50)"].notna().all() and f["VWAP"].isna().all()
     u = intraday.live_update(f, "NVDA")
