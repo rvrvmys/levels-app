@@ -94,7 +94,7 @@ def test_a_textbook_label_stays_in_view_when_its_zone_is_older_than_the_period()
 
 
 def test_the_intraday_chart_takes_the_nearest_daily_levels():
-    """Owner, 2026-12-31: two supply, two demand, one support and one resistance, no textbook ones."""
+    """Owner, 2026-12-31: two supply, two demand, then one each of textbook supply, textbook demand, resistance and support."""
     tree = ast.parse((Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8"))
     part = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "as_bands") or (isinstance(n, ast.Assign) and n.targets[0].id == "FIVE_ZONES" if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) else False)]
     space = dict(charts=charts)
@@ -102,7 +102,8 @@ def test_the_intraday_chart_takes_the_nearest_daily_levels():
     sr = [dict(type=t, low=a, high=a + 1, label=f"{t} {a}") for t, a in (("Resistance", 130), ("Resistance", 120), ("Support", 80), ("Support", 90))]
     sd = [dict(side=s, low=a, high=a + 1, label=f"{s} {a}", color="#D32F2F", x0=pd.Timestamp("2026-12-01"), broken=b, breakout="down" if b else "")
           for s, a, b in (("Supply", 125, False), ("Supply", 103, False), ("Supply", 110, False), ("Demand", 70, False), ("Demand", 95, False), ("Demand", 101, True))]
-    out = space["as_bands"](sr, sd, 100.0)
-    assert [z["low"] for z in out] == [103, 110, 101, 95, 120, 90]
-    assert [z.get("dash") for z in out] == ["solid", "solid", "dash", "solid", None, None] and [bool(z.get("fill")) for z in out] == [False] * 4 + [True] * 2
-    assert space["as_bands"]([], sd[:1], 100.0)[0]["low"] == 125 and space["as_bands"]([], [], 100.0) == []      # a box switched off
+    txt = [dict(kind=k, low=a, high=a + 1, label=f"Txtbook {k} {a}", color="#EF6C00", x0=pd.Timestamp("2026-12-01"), pattern="DBR", breakout="") for k, a in (("supply", 140), ("supply", 115), ("demand", 60), ("demand", 85))]
+    out = space["as_bands"](sr, sd, txt, 100.0)
+    assert [z["low"] for z in out] == [103, 110, 101, 95, 115, 85, 120, 90]
+    assert [z.get("dash") for z in out] == ["solid", "solid", "dash", "solid", "dot", "dot", None, None] and [bool(z.get("fill")) for z in out] == [False] * 6 + [True] * 2
+    assert space["as_bands"]([], sd[:1], [], 100.0)[0]["low"] == 125 and space["as_bands"]([], [], [], 100.0) == []      # a box switched off
