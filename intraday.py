@@ -28,6 +28,7 @@ KINDS = {5: dict(head="5 min", title="5 minutes", days=(2, 5, 10), names=("2 day
          240: dict(head="4 hour", title="4 hours", days=(21, 63, 126), names=("1 month", "3 months", "6 months"))}
 FINE_DAYS = 25                                 # 5-minute candles kept: 20 days and five for the SMA 50 of 30-minute ones (Tradier has about 40 calendar days)
 LONG_DAYS = 126 + 28                           # for the 4-hour chart: 6 months and what its SMA 50 needs
+ROUND_CLOCK = {240: (30, 91, 182)}             # the same months for what also trades at weekends (coins), counted in its days
 FIELDS = list(pricefeed.FIELDS)
 EMPTY = pd.DataFrame(columns=FIELDS, index=pd.DatetimeIndex([], tz=NY), dtype=float)
 LINES = {"EMA(9)": "#81C784", "SMA(21)": "#9C4DCC", "SMA(50)": "#000000", "VWAP": "#FB8C00"}
@@ -117,7 +118,7 @@ def history(ticker: str, symbol: str | None, token: str | None, now: datetime | 
             first = min([*have, *there], default=now.date())          # (nothing is missing before a new listing's first day)
             notes += [f"Intraday: nobody has {d:%m/%d}, it is left out" for d in short if d > first and not have.get(d) and d not in take]
             if df.empty and symbol and token:
-                notes.append("Intraday: Tradier did not answer, the finished days are Yahoo's")
+                notes.append("Intraday: Tradier did not answer, the finished days are Yahoo's (Show charts asks again)")
             else:
                 notes += [f"Intraday: {d:%m/%d} is not {'whole ' if have.get(d) else ''}at Tradier, from Yahoo" for d in short if d in take and symbol and token]
             df, more = df[~pd.Index(df.index.date).isin(take)], more[pd.Index(more.index.date).isin(take)]
@@ -136,7 +137,7 @@ def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime 
     try:
         more = yahoo(ticker, "1y", "60m")
     except Exception as exc:  # noqa: BLE001
-        return past, [f"4 hour: only from {first:%m/%d} on, Yahoo's hourly candles failed ({type(exc).__name__})"]
+        return past, [f"4 hour: only from {first:%m/%d} on, Yahoo's hourly candles failed ({type(exc).__name__}); Show charts asks again"]
     more = _regular(more) if regular else more
     more = more[more.index.date < first]
     if regular:
@@ -151,12 +152,13 @@ def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime 
                 more = pd.concat([d for d in (more[~pd.Index(more.index.date).isin(better)], again[pd.Index(again.index.date).isin(better)]) if len(d)] or [EMPTY]).sort_index()
             except Exception:  # noqa: BLE001                     # the first answer then, its gaps are told
                 pass
-        there = set(more.index.date)
+            count = more.groupby(more.index.date).size().to_dict() if len(more) else {}
+        there = {d for d in days if count.get(d, 0) >= 0.6 * size(d)}      # (a few of a day's hours are no day: its daily bar is right)
         gone = [d for d in days if d not in there and d > min(there, default=d)]
-        more = more[pd.Index(more.index.date).isin(days)]
-        notes = [f"4 hour: no hourly candles for {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, one candle for the whole day there"] if gone else []
+        more = more[pd.Index(more.index.date).isin(there)]
+        notes = [f"4 hour: no whole hourly candles for {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, one candle for the whole day there"] if gone else []
     else:
-        more, notes = more[more.index.date >= now.date() - timedelta(days=LONG_DAYS)], []
+        more, notes = more[more.index.date >= now.date() - timedelta(days=ROUND_CLOCK[240][-1] + 14)], []
     return pd.concat([d for d in (more, past) if len(d)]).sort_index(), notes
 
 
@@ -227,7 +229,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
-    come before now_day's; "minutes"."""
+    come before now_day's; "minutes"; "days": what a double click shows."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
         if minutes >= 240 and len(past):                          # a day no hourly source has: its daily bar as one candle, not a hole
@@ -237,7 +239,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
                 lone = daily.loc[gone, FIELDS].set_axis(pd.DatetimeIndex([f"{d} 09:30" for d, g in zip(at, gone) if g]).tz_localize(NY))
                 past = pd.concat([past, lone]).sort_index()
     closes = None if daily is None else daily["Close"]
-    past, now_day, show = bars(past, minutes, regular), bars(now_day, minutes, regular), KINDS[minutes]["days"][-1]
+    past, now_day, show = bars(past, minutes, regular), bars(now_day, minutes, regular), KINDS[minutes]["days"] if regular else ROUND_CLOCK.get(minutes, KINDS[minutes]["days"])
     df = pd.concat([d for d in (past, now_day) if len(d)])
     c, days = df["Close"], pd.Series(df.index.date, index=df.index)
     df = df.assign(**{"EMA(9)": c.ewm(span=9, adjust=False).mean(), "SMA(21)": c.rolling(21).mean(), "SMA(50)": c.rolling(50).mean(),
@@ -247,8 +249,8 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     order = list(last.index)
     before = {d: official.get(p, float(last[p])) for p, d in zip(order, order[1:])}
     df["Before"] = days.map(before).astype(float)
-    df = df[days.isin(order[-show:])]
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes}
+    df = df[days.isin(order[-show[-1]:])]
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show}
     return df
 
 
@@ -297,7 +299,7 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
     bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink")}, "x0": since(z)} for z in zones]
     right = max([58] + [round(len(z["label"] or "") * 5.7) + 12 for z in bands if not z["fill"]])
     run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
-                     zones=_json(bands), days=json.dumps(kind["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
+                     zones=_json(bands), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
                      height=int(height), right=right, head=json.dumps(HEAD), heading=json.dumps(heading))
     cdn = lib_url or f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
     loader = ("(function(){ function run(){ " + run + " }\n"

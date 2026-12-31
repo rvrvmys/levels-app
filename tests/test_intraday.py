@@ -58,7 +58,7 @@ def test_history_is_tradiers_and_a_day_it_lacks_yahoos(monkeypatch):
     with pytest.raises(ValueError):
         intraday.history("NVDA", "NVDA", "x", AT(31, 11))
     monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d) for d in days]))
-    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["Intraday: Tradier did not answer, the finished days are Yahoo's"]
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["Intraday: Tradier did not answer, the finished days are Yahoo's (Show charts asks again)"]
 
 
 def test_today_is_tradiers_then_yahoos_and_nothing_before_the_open(monkeypatch):
@@ -144,11 +144,14 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     lost = days[-30]
     monkeypatch.setattr(intraday, "yahoo", lambda t, p, i="5m": pd.concat([_day(d, price=50.0).iloc[::12] for d in days[:-1] if d != lost]).drop(columns="Vwap"))
     df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
-    assert notes == [f"4 hour: no hourly candles for {lost:%m/%d}, one candle for the whole day there"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
+    assert notes == [f"4 hour: no whole hourly candles for {lost:%m/%d}, one candle for the whole day there"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
     assert set(df["Open"][df.index.date >= days[-5]]) == {100.0} and set(df["Open"][df.index.date < days[-5]]) == {50.0}      # the newest stay Tradier's
     daily = pd.DataFrame({"Open": 50.0, "High": 51.0, "Low": 49.0, "Close": 50.5, "Volume": 7.0}, index=pd.to_datetime(days[:-5]))
     g = intraday.frame("NVDA", df, intraday.EMPTY, daily, 240).loc[str(lost)]
     assert len(g) == 1 and g["Volume"].iloc[0] == 7 and g["Close"].iloc[0] == 50.5
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p, i="5m", *a: pd.concat([_day(d, price=50.0).iloc[::12][:2 if d == lost else 7] for d in days[:-1]]).drop(columns="Vwap"))
+    df, notes = intraday.longer("NVDA", past, now=AT(31, 11))                                                 # two of the day's seven hours
+    assert lost not in set(df.index.date) and f"{lost:%m/%d}" in notes[0]
     asked = []
 
     def flaky(t, p, i="5m", first=None, last=None):                                                          # the long answer lacks a day, asked alone it comes
@@ -158,9 +161,26 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     whole, notes = intraday.longer("NVDA", past, now=AT(31, 11))
     assert notes == [] and sorted(set(whole.index.date)) == days[:-1] and len(asked) == 2 and asked[1][1] <= lost <= asked[1][2] and not whole.index.duplicated().any()
     f = intraday.frame("NVDA", df, _day("2026-12-31", 2), minutes=240)
-    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240} and f["SMA(50)"].notna().all() and f["VWAP"].isna().all()
+    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240, "days": (21, 63, 126)} and f["SMA(50)"].notna().all() and f["VWAP"].isna().all()
     u = intraday.live_update(f, "NVDA")
     assert u["key"] == "NVDA 4 hour" and len(u["c"]) == 1 and "4 hours" in intraday.chart_div(f, "NVDA", [])
     monkeypatch.setattr(intraday, "yahoo", lambda *a: (_ for _ in ()).throw(OSError("down")))
     df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
     assert df is past and "failed (OSError)" in notes[0]
+
+
+def test_a_coin_counts_calendar_days(monkeypatch):
+    at = pd.date_range("2026-05-01", "2026-12-30 23:00", freq="h", tz=intraday.NY)
+    coin = lambda i: pd.DataFrame({k: 1.0 for k in intraday.FIELDS}, index=i)
+    monkeypatch.setattr(intraday, "yahoo", lambda *a: coin(at))
+    past = coin(pd.date_range("2026-12-20", periods=288 * 11, freq="5min", tz=intraday.NY))
+    df, notes = intraday.longer("BTC-USD", past, False, AT(31, 11))
+    f = intraday.frame("BTC-USD", df, intraday.EMPTY, minutes=240, regular=False)
+    assert notes == [] and len(set(f.index.date)) == 182 and f.attrs["days"] == (30, 91, 182) and f["SMA(50)"].notna().all()
+    assert "var DAYS = [30, 91, 182]" in intraday.chart_div(f, "BTC-USD", [])
+
+
+def test_the_four_hour_candle_changes_at_half_past_one(monkeypatch):
+    past = pd.concat([_day(d) for d in intraday.sessions(AT(31, 11), 25)[:-1]])
+    u = [intraday.live_update(intraday.frame("NVDA", past, _day("2026-12-31", n), minutes=240), "NVDA") for n in (1, 48, 49)]
+    assert [len(x["c"]) for x in u] == [1, 1, 2] and len({(x["base"], x["first"], x["key"]) for x in u}) == 1 and u[2]["min"] == [510, 750]      # 8:30, 12:30 Central

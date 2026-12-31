@@ -162,9 +162,9 @@ def tradier_name(ticker: str) -> str | None:
     return quotes.INDEX_AT_TRADIER.get(ticker) or pricefeed.tradier_symbol(ticker)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=43200, max_entries=200, show_spinner=False)
 def five_history(ticker: str, day) -> tuple:
-    """The finished days (intraday.FINE_DAYS) before day (New York's date), kept an hour."""
+    """The finished days (intraday.FINE_DAYS) before day (New York's date), kept for the day: they do not change, and a new answer from Yahoo with other holes would redraw the page. Show charts asks again."""
     return intraday.history(ticker, tradier_name(ticker), quotes._secret("TRADIER_TOKEN"))
 
 
@@ -173,7 +173,7 @@ def five_today(ticker: str):
     return intraday.today(ticker, tradier_name(ticker), quotes._secret("TRADIER_TOKEN"))
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=43200, max_entries=200, show_spinner=False)
 def five_longer(ticker: str, day) -> tuple:
     """The same and Yahoo's hourly candles before them (intraday.LONG_DAYS), for the 4-hour chart."""
     past, notes = five_history(ticker, day)
