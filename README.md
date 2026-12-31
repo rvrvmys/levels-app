@@ -89,7 +89,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   opening zones; their labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept an hour, today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
-    Yahoo's hourly candles before the last 25 days (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more.
+    Yahoo's hourly candles before the last 25 days (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without them is one candle from its daily bar (said on the page).
   - Finished days are put on the dividend- and split-adjusted scale of the daily bars, and no candle goes past its day's high or low
     (`as_daily`), so that they fit the zones; Yahoo's older hourly candles have false spikes now and then.
   - Auto refresh replaces today's candles and adds new ones, the zoom stays.

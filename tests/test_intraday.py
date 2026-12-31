@@ -144,8 +144,11 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     lost = days[-30]
     monkeypatch.setattr(intraday, "yahoo", lambda t, p, i="5m": pd.concat([_day(d, price=50.0).iloc[::12] for d in days[:-1] if d != lost]).drop(columns="Vwap"))
     df, notes = intraday.longer("NVDA", past, now=AT(31, 11))
-    assert notes == [f"4 hour: nobody has {lost:%m/%d}, left out"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
+    assert notes == [f"4 hour: no hourly candles for {lost:%m/%d}, one candle for the whole day there"] and sorted(set(df.index.date)) == [d for d in days[:-1] if d != lost]
     assert set(df["Open"][df.index.date >= days[-5]]) == {100.0} and set(df["Open"][df.index.date < days[-5]]) == {50.0}      # the newest stay Tradier's
+    daily = pd.DataFrame({"Open": 50.0, "High": 51.0, "Low": 49.0, "Close": 50.5, "Volume": 7.0}, index=pd.to_datetime(days[:-5]))
+    g = intraday.frame("NVDA", df, intraday.EMPTY, daily, 240).loc[str(lost)]
+    assert len(g) == 1 and g["Volume"].iloc[0] == 7 and g["Close"].iloc[0] == 50.5
     asked = []
 
     def flaky(t, p, i="5m", first=None, last=None):                                                          # the long answer lacks a day, asked alone it comes

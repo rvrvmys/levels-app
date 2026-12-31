@@ -154,7 +154,7 @@ def longer(ticker: str, past: pd.DataFrame, regular: bool = True, now: datetime 
         there = set(more.index.date)
         gone = [d for d in days if d not in there and d > min(there, default=d)]
         more = more[pd.Index(more.index.date).isin(days)]
-        notes = [f"4 hour: nobody has {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, left out"] if gone else []
+        notes = [f"4 hour: no hourly candles for {', '.join(f'{d:%m/%d}' for d in gone[:5])}{' and more' if len(gone) > 5 else ''}, one candle for the whole day there"] if gone else []
     else:
         more, notes = more[more.index.date >= now.date() - timedelta(days=LONG_DAYS)], []
     return pd.concat([d for d in (more, past) if len(d)]).sort_index(), notes
@@ -230,6 +230,12 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     come before now_day's; "minutes"."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
+        if minutes >= 240 and len(past):                          # a day no hourly source has: its daily bar as one candle, not a hole
+            have, at = set(past.index.date), [pd.Timestamp(t).date() for t in daily.index]
+            gone = [min(have) < d < max(have) and d not in have for d in at]
+            if any(gone):
+                lone = daily.loc[gone, FIELDS].set_axis(pd.DatetimeIndex([f"{d} 09:30" for d, g in zip(at, gone) if g]).tz_localize(NY))
+                past = pd.concat([past, lone]).sort_index()
     closes = None if daily is None else daily["Close"]
     past, now_day, show = bars(past, minutes, regular), bars(now_day, minutes, regular), KINDS[minutes]["days"][-1]
     df = pd.concat([d for d in (past, now_day) if len(d)])
