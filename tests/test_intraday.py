@@ -1,0 +1,95 @@
+"""The 5-minute chart (owner, 2026-12-31): intraday.py, which knows nothing of the page."""
+import json
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import intraday
+import pricefeed
+
+AT = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=intraday.NY)
+
+
+def _day(d, n=78, price=100.0, volume=1000.0, vwap=None):
+    at = pd.date_range(f"{d} 09:30", periods=n, freq="5min", tz=intraday.NY)
+    return pd.DataFrame({"Open": price, "High": price + 1, "Low": price - 1, "Close": price + 0.5, "Volume": volume, "Vwap": vwap or price}, index=at)
+
+
+def _answer(df, one=False):
+    rows = [{"time": f"{t:%Y-%m-%dT%H:%M:%S}", **{k.lower(): v for k, v in r.items()}} for t, r in zip(df.index, df.to_dict("records"))]
+    return json.dumps({"series": {"data": rows[0] if one else rows}}), {}
+
+
+def test_it_stands_alone():
+    """Owner: modular, so that another app can take it: only pricefeed of this repo, and no Streamlit."""
+    text = Path(intraday.__file__).read_text(encoding="utf-8")
+    assert not any(f"import {m}" in text for m in ("streamlit", "charts", "quotes", "app", "zone_tools", "spy_qqq_levels"))
+
+
+def test_sessions_and_when_candles_move():
+    assert intraday.sessions(AT(31, 9, 29), 2) == [date(2026, 12, 29), date(2026, 12, 30)]
+    assert intraday.sessions(AT(31, 9, 30), 2) == [date(2026, 12, 30), date(2026, 12, 31)]
+    assert intraday.sessions(AT(26, 12), 2) == [date(2026, 12, 23), date(2026, 12, 24)]                        # Saturday after Christmas
+    assert [intraday.moving(AT(d, h, m)) for d, h, m in ((31, 9, 29), (31, 9, 30), (31, 16, 2), (31, 16, 3), (24, 13, 5), (25, 12, 0))] == [False, True, True, False, False, False]
+
+
+def test_history_is_tradiers_and_a_day_it_lacks_yahoos(monkeypatch):
+    days = intraday.sessions(AT(31, 11), 12)[:-1]
+    assert len(days) == 11
+    asked = []
+
+    def get(url, params, headers=None, timeout=None):
+        asked.append(params)
+        return _answer(pd.concat([_day(d, 42 if d.day == 24 else 78) for d in days if d.day != 29] + [_day("2026-12-24", 47).iloc[42:]]))      # stale rows after a short day
+    monkeypatch.setattr(pricefeed, "_get", get)
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d, price=50.0) for d in days]).drop(columns="Vwap"))
+    df, notes = intraday.history("^SPX", "SPX", "x", AT(31, 11))
+    assert asked[0]["symbol"] == "SPX" and asked[0]["start"] == f"{days[0]} 09:30" and asked[0]["end"] == "2026-12-30 16:00" and len(asked) == 1
+    n = df.groupby(df.index.date).size()
+    assert list(n.index) == days and n[date(2026, 12, 24)] == 42 and set(n.drop(date(2026, 12, 24))) == {78}
+    assert set(df.loc["2026-12-29", "Open"]) == {50.0} and set(df.loc["2026-12-30", "Open"]) == {100.0} and notes == ["5 min: 12/29 is not at Tradier, from Yahoo"]
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: intraday.EMPTY)
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == ["5 min: nobody has 12/29, it is left out"]
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(pd.concat([_day(d) for d in days[-2:]])))
+    assert intraday.history("NEW", "NEW", "x", AT(31, 11))[1] == []                                              # listed two days ago
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    with pytest.raises(ValueError):
+        intraday.history("NVDA", "NVDA", "x", AT(31, 11))
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day(d) for d in days]))
+    assert intraday.history("NVDA", "NVDA", "x", AT(31, 11))[1] == []                                           # Tradier down: all Yahoo's
+
+
+def test_today_is_tradiers_then_yahoos_and_nothing_before_the_open(monkeypatch):
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: _answer(_day("2026-12-31", 1), one=True))              # one row comes without its list
+    monkeypatch.setattr(intraday, "yahoo", lambda t, p: pd.concat([_day("2026-12-30"), _day("2026-12-31", 3, price=50.0)]))
+    assert intraday.today("NVDA", "NVDA", "x", AT(31, 9, 20)).empty and intraday.today("NVDA", "NVDA", "x", AT(26, 12)).empty
+    assert list(intraday.today("NVDA", "NVDA", "x", AT(31, 9, 31))["Open"]) == [100.0]
+    monkeypatch.setattr(pricefeed, "_get", lambda *a, **k: (json.dumps({"series": None}), {}))
+    assert list(intraday.today("NVDA", "NVDA", "x", AT(31, 9, 45))["Open"]) == [50.0] * 3
+    assert list(intraday.today("^NDX", None, "x", AT(31, 9, 45))["Open"]) == [50.0] * 3
+
+
+def test_frame_vwap_and_the_change_on_the_day():
+    a, b = _day("2026-12-29", vwap=101.0), _day("2026-12-30", vwap=99.0)
+    b.iloc[1, b.columns.get_loc("Vwap")], b.iloc[1, b.columns.get_loc("Volume")] = 103.0, 3000.0
+    today = _day("2026-12-31", 2).drop(columns="Vwap")
+    df = intraday.frame("NVDA", pd.concat([a, b]), today, pd.Series({pd.Timestamp("2026-12-30"): 100.4}))
+    assert list(df.loc["2026-12-30", "VWAP"].iloc[:2]) == [99.0, 102.0] and df["VWAP"].iloc[77] == 101.0             # starts again each day
+    assert df["VWAP"].iloc[-1] == pytest.approx((101 + 99 + 100.5) / 3)                                             # no Vwap: the typical price
+    assert df["Before"].iloc[-1] == 100.4 and df["Before"].iloc[78] == 100.5 and df.attrs["base"] == 156
+    assert all(intraday.frame(t, a, today)["VWAP"].isna().all() for t in ("^SPX", "BTC-USD"))
+    many = pd.concat([_day(d) for d in intraday.sessions(AT(31, 9), 12)])
+    df = intraday.frame("NVDA", many, today)
+    assert len(set(df.index.date)) == 10 and df["SMA(50)"].notna().all()
+
+
+def test_the_page_piece_and_the_refresh():
+    df = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2))
+    html = intraday.chart_div(df, "NVDA 5 min", [dict(low=99, high=101, color="#D32F2F", label="Supply 99.00–101.00", since=pd.Timestamp("2026-12-31"), blink=True)])
+    script = html.split("<script>")[1].split("</script>")[0]
+    assert "<br" not in script and "<span" not in script and "NaN" not in script and '"x0": 78' in script              # st.html drops a script with a tag in it
+    u = intraday.live_update(df, "NVDA 5 min")
+    assert u["base"] == 78 and len(u["c"]) == 2 == len(u["lines"]["VWAP"]) and u["min"] == [510, 515] and u["day"][0] == "Dec 31"      # 8:30 Central
+    assert "8:35 AM" in u["text"][1] and "+0.00%" in u["text"][1]
