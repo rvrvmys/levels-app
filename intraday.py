@@ -10,7 +10,7 @@ to pricefeed.py. Three steps:
 The 4-hour chart goes further back: past = longer(ticker, past)[0] first (Yahoo's hourly candles; Tradier has none that old).
 
 symbol: Tradier's spelling, None for what only Yahoo has. zones: any price bands, as dicts low, high, color and optionally label, full (its
-hover), fill (a filled band, label inside at the left), dash, since (a date), blink; who found them does not matter here.
+hover), fill (a filled band, label inside at the left), dash, width, since (a date), blink; who found them does not matter here.
 Candles come from Tradier, today's in real time; Yahoo's for a day Tradier lacks, when it does not answer, and for what it does not have. US stocks and indexes: regular
 hours only. The candles are drawn one after the other, so nights, weekends and holidays leave no gap. Times shown are Central."""
 import json
@@ -296,7 +296,7 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
     from plotly.offline import get_plotlyjs_version
     kind = KINDS[df.attrs["minutes"]]
     since = lambda z: next((i for i, t in enumerate(df.index) if t.date() >= pd.Timestamp(z["since"]).date()), len(df)) if z.get("since") is not None else -1000
-    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink")}, "x0": since(z)} for z in zones]
+    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width")}, "x0": since(z)} for z in zones]
     right = max([58] + [round(len(z["label"] or "") * 5.7) + 12 for z in bands if not z["fill"]])
     run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
                      zones=_json(bands), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
@@ -349,8 +349,13 @@ _JS = r"""
   }
   // each zone's label stays in view while a part of the zone is: filled bands inside at the left, the others right of the candles
   function labels(y){
-    return ZONES.filter(function(z){ return z.label && z.low < y[1] && z.high > y[0]; }).map(function(z){
-      var mid = (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2;
+    var seen = ZONES.filter(function(z){ return z.label && z.low < y[1] && z.high > y[0]; });
+    seen.forEach(function(z){ z.at = (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2; });
+    var gap = 14 * (y[1] - y[0]) / Math.max(100, %(height)s - 120), side = seen.filter(function(z){ return !z.fill; }).sort(function(u, v){ return v.at - u.at; });
+    side.forEach(function(z, i){ if (i) z.at = Math.min(z.at, side[i - 1].at - gap); });      // zones close together: their labels go apart, 14 pixels each
+    for (var i = side.length - 1, low = y[0] + gap / 2; i >= 0 && side[i].at < low; i--, low += gap) side[i].at = low;
+    return seen.map(function(z){
+      var mid = z.at;
       return {x: z.fill ? 0.003 : 1, xref: "paper", xanchor: "left", xshift: z.fill ? 0 : 2, y: mid, yref: "y", yanchor: "middle", showarrow: false, text: z.label,
               font: {size: 10, color: z.fill ? "#222" : z.color}, bgcolor: "rgba(255,255,255,0.7)", hovertext: z.full || z.label,
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
@@ -361,7 +366,7 @@ _JS = r"""
       var c = z.color, n = parseInt(c.slice(1), 16);
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
       return {type: "rect", xref: "x", yref: "y", x0: z.x0, x1: 1e5, y0: z.low, y1: z.high, layer: "below", opacity: z.fill ? 0.12 : 1,
-              fillcolor: z.fill ? z.color : "rgba(0,0,0,0)", line: {color: c, width: z.fill ? 0.5 : 1.4, dash: z.dash || "solid"}};
+              fillcolor: z.fill ? z.color : "rgba(0,0,0,0)", line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}};
     }).concat(starts().slice(1).filter(function(i){ return MIN < 240 || S.day[i].slice(0, 3) !== S.day[i - 1].slice(0, 3); }).map(function(i){                    // a thin line where a day begins (4 hours: a month)
       return {type: "line", xref: "x", yref: "paper", x0: i - 0.5, x1: i - 0.5, y0: 0, y1: 1, layer: "below", line: {color: "rgba(0,0,0,0.25)", width: 1, dash: "dot"}};
     }));

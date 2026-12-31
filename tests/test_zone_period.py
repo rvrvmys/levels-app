@@ -104,6 +104,8 @@ def test_the_intraday_chart_takes_the_nearest_daily_levels():
           for s, a, b in (("Supply", 125, False), ("Supply", 103, False), ("Supply", 110, False), ("Demand", 70, False), ("Demand", 95, False), ("Demand", 101, True))]
     txt = [dict(kind=k, low=a, high=a + 1, label=f"Txtbook {k} {a}", color="#EF6C00", x0=pd.Timestamp("2026-12-01"), pattern="DBR", breakout="") for k, a in (("supply", 140), ("supply", 115), ("demand", 60), ("demand", 85))]
     out = space["as_bands"](sr, sd, txt, 100.0)
-    assert [z["low"] for z in out] == [103, 110, 101, 95, 115, 85, 120, 90]
-    assert [z.get("dash") for z in out] == ["solid", "solid", "dash", "solid", "dot", "dot", None, None] and [bool(z.get("fill")) for z in out] == [False] * 6 + [True] * 2
+    assert [z["low"] for z in out] == [103, 110, 95, 70, 115, 85, 120, 90]      # the demand at 101 is broken: standing ones first
+    assert [z.get("dash") for z in out] == ["solid", "solid", "solid", "solid", "dot", "dot", None, None] and [bool(z.get("fill")) for z in out] == [False] * 6 + [True] * 2
+    few = space["as_bands"]([], sd[4:], [], 100.0)                                   # only one stands: the broken one fills the other place
+    assert [(z["low"], z["dash"], z["blink"], z["width"]) for z in few] == [(95, "solid", False, 1.4), (101, "dash", True, 2)]
     assert space["as_bands"]([], sd[:1], [], 100.0)[0]["low"] == 125 and space["as_bands"]([], [], [], 100.0) == []      # a box switched off

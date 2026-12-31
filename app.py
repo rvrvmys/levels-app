@@ -196,10 +196,11 @@ FIVE_ZONES = {"Supply": 2, "Demand": 2, "Txt supply": 1, "Txt demand": 1, "Resis
 
 
 def as_bands(zones: list, sd_zones: list, txt: list, price: float) -> list[dict]:
-    """The daily chart's zones for intraday.chart_div, in the same looks: of each kind the nearest to the price, as many as FIVE_ZONES says. One
-    outside the prices on screen does not show (the chart's scale follows its candles)."""
+    """The daily chart's zones for intraday.chart_div, in the same looks: of each kind the nearest to the price, as many as FIVE_ZONES says,
+    ones broken today last. One outside the prices on screen does not show (the chart's scale follows its candles)."""
     kind = lambda z: f"Txt {z['kind']}" if "pattern" in z else z.get("side") or z["type"]
-    away = lambda z: max(z["low"] - price, price - z["high"], 0.0)
+    gone = lambda z: bool(z.get("broken") or z.get("breakout"))      # broken today
+    away = lambda z: (gone(z), max(z["low"] - price, price - z["high"], 0.0))      # a broken one only where standing ones do not fill the places
     out = []
     for name, most in FIVE_ZONES.items():
         for z in sorted((z for z in zones + sd_zones + txt if kind(z) == name), key=away)[:most]:
@@ -207,7 +208,8 @@ def as_bands(zones: list, sd_zones: list, txt: list, price: float) -> list[dict]
             if name in ("Support", "Resistance"):
                 out.append({**band, "color": charts.GREEN if name == "Support" else charts.RED, "fill": True})
             else:
-                out.append({**band, "color": z["color"], "since": z["x0"], "blink": bool(z.get("breakout")), "dash": "dash" if z.get("broken") or z.get("breakout") else "dot" if "pattern" in z else "solid"})
+                out.append({**band, "color": z["color"], "since": z["x0"], "blink": bool(z.get("breakout")), "dash": "dash" if gone(z) else "dot" if "pattern" in z else "solid",
+                            "width": 2 if gone(z) else 1.6 if "pattern" in z else 1.4})
     return out
 
 

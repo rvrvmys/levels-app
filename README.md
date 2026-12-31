@@ -87,7 +87,7 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   5 / 10 / 20 days, 30 min 10 / 20 days, 4 hour 1 / 3 / 6 months (two candles a day, 8:30 to 12:30 and 12:30 to 3:00, as TradingView). EMA 9,
   SMA 21, SMA 50 of the chosen candles and VWAP (from each day's open; none on 4 hour, for an index or a coin), with the daily chart's
   levels nearest to the price (owner, 2026-12-31): two supply, two demand, one textbook supply, one
-  textbook demand, one support, one resistance (`FIVE_ZONES` in
+  textbook demand, one support, one resistance; one broken today only where standing ones do not fill the places (`FIVE_ZONES` in
   `app.py`). One outside the prices on screen does not show; labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
