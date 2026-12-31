@@ -5,7 +5,6 @@ import warnings
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
