@@ -38,7 +38,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
-6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. After the close a dotted black line, AH, shows the last after-hours price. Type a ticker anywhere on the page and press Enter to
+6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. A dotted black line shows the last price outside the session: AH after the close, PM (premarket) from 3 AM Central to the open. Type a ticker anywhere on the page and press Enter to
 chart it. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
@@ -84,7 +84,7 @@ def load(ticker: str) -> dict:
         raw[d] = quotes.today_candle(ticker, raw[d])
         if w:
             raw[w] = pricefeed.week_from_days(raw[w], raw[d], ticker)
-        raw[d].attrs = {**found, "ah": quotes.after_hours(ticker)}       # the AH line (owner, 2026-12-23)
+        raw[d].attrs = {**found, "ah": quotes.after_hours(ticker)}       # the AH / PM line (owner, 2026-12-23, 12-31)
     return raw
 
 
@@ -191,7 +191,7 @@ for df in data.values():                               # a day of prices nobody 
     if df.attrs.get("notes"):
         st.caption(" · ".join(df.attrs["notes"]))
 
-ah = next((df.attrs["ah"] for df in data.values() if df.attrs.get("ah")), None)   # the last after-hours trade: a line on both charts, nothing else uses it
+ah = next((df.attrs["ah"] for df in data.values() if df.attrs.get("ah")), None)   # the last after-hours or premarket trade: a line on both charts, nothing else uses it
 for tf, cfg in lv.TIMEFRAMES.items():
     head, hbox, _ = st.container(key=f"head_{tf}").columns(3, vertical_alignment="center")   # heading and Height % on one line (owner, 2026-12-21)
     head.markdown(f"<div class='lvsub lvsub-{tf}'>{tf} ({'6 months' if tf == 'Daily' else '1 year'})</div>", unsafe_allow_html=True)   # the title's size (owner, 2026-12-20); the chart writes the period it shows into it (charts.period_names)

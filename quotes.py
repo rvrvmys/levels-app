@@ -11,7 +11,7 @@ Close yet, and the history used to drop that row, so the chart ended at yesterda
 4. Else Yahoo's bar for the day; if its Close is blank, the close comes from Finnhub's quote (FINNHUB_API_KEY), else
    Yahoo's own last price (stdist uses Tradier's last price here; Yahoo's is the same official close).
 
-after_hours() is only for the AH line: no candle, zone or average uses it.
+after_hours() is only for the AH / PM line: no candle, zone or average uses it.
 
 The weekly chart's newest bar is rebuilt from the daily bars of its week, so both charts end on the same candle.
 Without either key everything is Yahoo, as before, but the blank-close row is no longer lost.
@@ -68,29 +68,38 @@ session_close = pricefeed.session_close
 
 
 def after_hours(ticker: str, now: datetime | None = None) -> dict | None:
-    """{price, at (New York time)} of the last trade after the last session's close, from Tradier's one-minute bars (its quote stays on
-    the official close); None during the session, from 4 AM of the next one (premarket trades then), without such a trade, and for
-    what Tradier does not have (indexes, coins)."""
+    """{price, at (New York time), kind} of the last trade outside the session, from Tradier's one-minute bars (its quote stays on the
+    official close). kind "AH": after the last session's close, until 4 AM of the next one; "PM": premarket, from then until the 9:30
+    open (owner, 2026-12-31). None during the session, without such a trade, and for what Tradier does not have (indexes, coins)."""
     now, token, symbol = now or datetime.now(NY), _secret("TRADIER_TOKEN"), pricefeed.tradier_symbol(ticker)
     days = pricefeed.sessions(now.date() - timedelta(days=10), now.date())[0]
     if days and days[-1] == now.date() and now.hour < 4:
         days = days[:-1]                                # the night after the session before
-    if not token or not symbol or not days or now <= (close := session_close(days[-1])):
+    if not token or not symbol or not days:
+        return None
+    opens = datetime(days[-1].year, days[-1].month, days[-1].day, 9, 30, tzinfo=NY)
+    if now < opens:                                     # 4 AM to the open of a session day
+        kind, start, end = "PM", opens.replace(hour=4, minute=0), opens - timedelta(minutes=1)
+        fits = lambda t: start <= t < opens
+    elif now > (start := session_close(days[-1])):
+        kind, end = "AH", start + timedelta(hours=4)
+        fits = lambda t: t > start                      # (the minute of the close itself is the closing auction)
+    else:
         return None
     at = lambda t: t.strftime("%Y-%m-%d %H:%M")
     try:
         text = pricefeed._get(pricefeed.TRADIER_HOST + "/v1/markets/timesales",
-                              {"symbol": symbol, "interval": "1min", "start": at(close), "end": at(close + timedelta(hours=4)), "session_filter": "all"},
+                              {"symbol": symbol, "interval": "1min", "start": at(start), "end": at(end), "session_filter": "all"},
                               {"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=10)[0]
         rows = (json.loads(text).get("series") or {}).get("data") or []
         got = [(datetime.fromisoformat(r["time"]).replace(tzinfo=NY), r.get("close")) for r in (rows if isinstance(rows, list) else [rows])]
     except Exception:                                   # only the line is missing then
         return None
-    got = [(t, p) for t, p in got if t > close and _ok(p)]      # (the minute of the close itself is the closing auction)
+    got = [(t, p) for t, p in got if fits(t) and _ok(p)]
     if got:                                             # a lone print far off the ones around it (a bad one) would squash the chart
         usual = sorted(p for _, p in got[-9:])[len(got[-9:]) // 2]
         got = [(t, p) for t, p in got if abs(p / usual - 1) <= 0.2]
-    return {"price": float(got[-1][1]), "at": got[-1][0]} if got else None
+    return {"price": float(got[-1][1]), "at": got[-1][0], "kind": kind} if got else None
 
 
 def tradier_day(ticker: str, session) -> dict | None:

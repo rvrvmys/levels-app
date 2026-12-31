@@ -241,8 +241,8 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         band = (hi - lo) * LABEL_PX * 1.2 / pane       # the label's height in price
         fig.add_shape(type="line", x0=0, x1=1, y0=ah["price"], y1=ah["price"], xref="paper", yref="y", line=dict(color="#000", width=1.5, dash="dot"))
         fig.add_annotation(x=ah_spot(seen, ah["price"], band), xref="paper", xanchor="center", y=ah["price"], yref="y", yanchor="bottom", showarrow=False,
-                           text=f"<b>AH {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
-                           **_full(f"After hours {ah['price']:,.2f} ({ah['price'] / float(seen['Close'].iloc[-1]) - 1:+.2%} from the close), "
+                           text=f"<b>{ah.get('kind', 'AH')} {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
+                           **_full(f"{'Premarket' if ah.get('kind') == 'PM' else 'After hours'} {ah['price']:,.2f} ({ah['price'] / float(seen['Close'].iloc[-1]) - 1:+.2%} from the close), "
                                    f"last trade {ah['at'].astimezone(ZoneInfo('America/Chicago')):%m/%d %I:%M %p} Central, Tradier"))
 
 
@@ -252,7 +252,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
     sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label.
     txt_zones: textbook zones (zone_tools.txtbook_zones): dotted blue (demand) / orange (supply) boxes.
-    ah: the last after-hours trade (quotes.after_hours): a dotted black line, "AH" on it inside the chart (owner, 2026-12-23).
+    ah: the last after-hours or premarket trade (quotes.after_hours): a dotted black line, "AH" / "PM" on it inside the chart (owner, 2026-12-23, 12-31).
     These zones are the opening period's; more: (zones, sd_zones, txt_zones) of each later zoom_steps period, drawn when a
     double click shows it (owner, 2026-12-27: the zones come from the candles on screen)."""
     x = df.index

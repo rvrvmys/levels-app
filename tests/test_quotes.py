@@ -148,7 +148,7 @@ def test_after_hours_is_the_last_trade_after_the_close(monkeypatch):
     answer = {"series": {"data": bars}}
     monkeypatch.setattr(pricefeed, "_get", lambda url, params, *a, **k: asked.append(params) or (json.dumps(answer), {}))
     got = quotes.after_hours("BRK-B", at(21, 18))
-    assert got == {"price": 18.1, "at": at(21, 17, 2)} and asked[0]["symbol"] == "BRK/B" and asked[0]["session_filter"] == "all"
+    assert got == {"price": 18.1, "at": at(21, 17, 2), "kind": "AH"} and asked[0]["symbol"] == "BRK/B" and asked[0]["session_filter"] == "all"
     assert asked[0]["start"] == "2026-12-21 16:00" and asked[0]["end"] == "2026-12-21 20:00"
     assert quotes.after_hours("LYNX", at(22, 1))["price"] == 18.1                    # the night after: still that evening's
     assert asked[-1]["start"] == "2026-12-21 16:00"
@@ -156,7 +156,7 @@ def test_after_hours_is_the_last_trade_after_the_close(monkeypatch):
     assert quotes.after_hours("LYNX", at(21, 18))["price"] == 18.1
     asked.clear()
     assert quotes.after_hours("LYNX", at(21, 15)) is None                            # the session is open
-    assert quotes.after_hours("LYNX", at(22, 5)) is None and quotes.after_hours("^GSPC", at(21, 18)) is None and not asked   # premarket; an index
+    assert quotes.after_hours("^GSPC", at(21, 18)) is None and quotes.after_hours("^GSPC", at(22, 5)) is None and not asked   # an index
     quotes.after_hours("LYNX", at(24, 14))                                           # Christmas Eve closes at 1 PM
     assert asked[0]["start"] == "2026-12-24 13:00"
     for empty in ({"series": None}, {"series": {"data": bars[0]}}):                  # no trade yet; one bar comes without a list
@@ -197,3 +197,24 @@ def test_after_the_close_finviz_comes_before_yahoo(monkeypatch):
     fv.update(whole)
     fv["volume"] = None                                                 # no trade today: an older day's numbers
     assert quotes.today_candle("LYNX", _daily(), NOW)["Close"].iloc[-1] == 17.0
+
+
+def test_premarket_is_the_last_trade_from_4_am_to_the_open(monkeypatch):
+    """The PM line (owner, 2026-12-31): the same bars, from 4 AM New York to the 9:30 open of a session day."""
+    monkeypatch.setattr(quotes, "_secret", lambda n: "t")
+    at = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=quotes.NY)
+    asked = []
+    bars = [{"time": "2026-12-22T04:00:00", "close": 18.3}, {"time": "2026-12-22T08:05:00", "close": 18.6}, {"time": "2026-12-22T09:30:00", "close": 19.9}]
+    monkeypatch.setattr(pricefeed, "_get", lambda url, params, *a, **k: asked.append(params) or (json.dumps({"series": {"data": bars}}), {}))
+    for now in (at(22, 4), at(22, 8, 15), at(22, 9, 29)):
+        assert quotes.after_hours("LYNX", now) == {"price": 18.6, "at": at(22, 8, 5), "kind": "PM"}     # never the opening minute
+    assert asked[0]["start"] == "2026-12-22 04:00" and asked[0]["end"] == "2026-12-22 09:29"
+    assert quotes.after_hours("LYNX", at(22, 9, 30)) is None                         # open
+    asked.clear()
+    quotes.after_hours("LYNX", at(25, 8))                                            # Christmas: still the 24th's evening
+    quotes.after_hours("LYNX", at(27, 8))                                            # a Sunday too
+    assert [q["start"] for q in asked] == ["2026-12-24 13:00"] * 2
+    quotes.after_hours("LYNX", at(24, 8))                                            # the half day's premarket
+    assert asked[-1]["start"] == "2026-12-24 04:00"
+    bars[:] = []
+    assert quotes.after_hours("LYNX", at(22, 5)) is None                             # nothing traded yet: no line, not last night's
