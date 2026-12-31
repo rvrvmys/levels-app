@@ -82,6 +82,12 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   then until the 9:30 open (8:30 Central) the same line at the last premarket trade, `Pre 734.87` (owner, 2026-12-31). Both from
   Tradier's one-minute bars (`pricefeed.outside_trade`, the same code as stdist's charts; needs `TRADIER_TOKEN`). Candles, zones and averages keep the official close. No
   line for indexes and coins, or without such a trade. The price axis takes the line in, also after a big move.
+* **Auto refresh** (checkbox, off at first; owner, 2026-12-31): every 30 seconds, 4 AM to 8 PM New York on trading days, a new quote. Only
+  the newest candle, its hover and volume bar, the last value of the averages and the AH / Pre line are redrawn, in the page (`app.live`, a
+  Streamlit fragment, sends `charts.live_update` to `__lvLive` in `charts._JS`); zoom, height and zones stay. A new day's candle, or the
+  AH / Pre line coming or going, redraws the page. A failed check keeps the chart and says so. **Last fetch** is when the newest price was
+  fetched (Central); for what only Yahoo has (`^NDX`, futures, coins) that is its kept history, up to 15 minutes old. **Show charts** always gets a new
+  quote and draws the whole chart (those Yahoo tickers: the history again too).
 * **Volume pane:** 8 px under the price pane. A candle's hover shows its relative volume, `Rel vol 1.8x (12.3M vs
 20-day avg 6.8M)`: volume over the 20-bar average up to and including it (TradingView's Volume MA 20; 20 weeks on weekly). Under the price, a bar for each candle at 1.0x that average or more (`charts.volume_bars`),
 as tall as the multiple: green on up days, red on down days, a reversal wick flips it (AutoTasks' shared rule: a red candle with a

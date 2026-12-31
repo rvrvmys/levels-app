@@ -241,8 +241,12 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         band = (hi - lo) * LABEL_PX * 1.2 / pane       # the label's height in price
         fig.add_shape(type="line", x0=0, x1=1, y0=ah["price"], y1=ah["price"], xref="paper", yref="y", line=dict(color="#000", width=1.5, dash="dot"))
         fig.add_annotation(x=ah_spot(seen, ah["price"], band), xref="paper", xanchor="center", y=ah["price"], yref="y", yanchor="bottom", showarrow=False,
-                           text=f"<b>{'Pre' if ah.get('kind') == 'Pre' else 'AH'} {ah['price']:,.2f}</b>", font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
+                           text=ah_text(ah), font=dict(size=12, color="#000"), bgcolor="rgba(255,255,255,0.7)",
                            **_full(pricefeed.outside_text(ah, ah.get("close") or float(seen["Close"].iloc[-1]))))
+
+
+def ah_text(ah: dict) -> str:
+    return f"<b>{'Pre' if ah.get('kind') == 'Pre' else 'AH'} {ah['price']:,.2f}</b>"
 
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
@@ -440,6 +444,39 @@ _JS = r"""
     gd.style.height = H + "px"; wrap.style.height = H + "px";      // the page reflows around the chart (no frame, owner 2026-12-21)
     return out;
   }
+  // the 30-second check (owner, 2026-12-31): only the newest candle, its averages, its volume bar and the AH / Pre line change; zoom, height and
+  // zones stay. u: live_update's answer. app.live calls it.
+  (window.__lvLive = window.__lvLive || {})[HEAD] = function(u){
+    var n = T.length - 1, full = gd._fullData;
+    if (!full || !document.body.contains(gd) || u.key !== %(key)s || u.t !== T[n]) return false;      // another ticker or day: not this chart's
+    var fl = gd._fullLayout, a = ts(fl.xaxis.range[0]), b = ts(fl.xaxis.range[1]), yr = fl.yaxis.range, was = fitY(a, b), tol = (was[1] - was[0]) * 0.01;
+    var fitted = Math.abs(yr[0] - was[0]) < tol && Math.abs(yr[1] - was[1]) < tol, lay = {};
+    function put(v, x){ var all = Array.from(v); all[n] = x; return all; }
+    LO[n] = u.low; HI[n] = u.high;
+    if (u.ah && AH !== null) {
+      AH = u.ah.price;
+      ZONES.forEach(function(z){                                   // the line and its label are the last ones drawn (_draw_zones)
+        Object.assign(z.shapes[z.shapes.length - 1], {y0: AH, y1: AH});
+        Object.assign(z.annotations[z.annotations.length - 1], {y: AH, text: u.ah.text, hovertext: u.ah.hover});
+      });
+      Object.assign(lay, zonesOf(SHOWN));
+    }
+    var all = fitY(-Infinity, Infinity);
+    if (Math.min(u.low, AH === null ? u.low : AH) < Y0[0]) Y0[0] = all[0];
+    if (Math.max(u.high, AH === null ? u.high : AH) > Y0[1]) Y0[1] = all[1];
+    if (fitted) { var y = fitY(a, b); if (y[0] !== was[0] || y[1] !== was[1]) lay["yaxis.range"] = y; }      // a view stretched by hand stays
+    var p = full[0], ys = [], at = [];
+    full.forEach(function(tr, i){ if (tr.name in u.lines) { ys.push(put(tr.y, u.lines[tr.name])); at.push(i); } });
+    var v = gd.data[1], vx = Array.from(full[1].x || []), vy = Array.from(full[1].y || []), vc = Array.from((v.marker || {}).color || []), vh = Array.from(v.hovertext || []);
+    if (vx.length && ts(vx[vx.length - 1]) === u.t) [vx, vy, vc, vh].forEach(function(l){ l.pop(); });
+    if (u.vol) { vx.push(u.day); vy.push(u.vol[0]); vc.push(u.vol[1]); vh.push(u.vol[2]); if (u.vol[0] * 1.08 > fl.yaxis2.range[1]) lay["yaxis2.range"] = [0, u.vol[0] * 1.08]; }
+    busy = true;
+    Plotly.restyle(gd, {open: [put(p.open, u.open)], high: [put(p.high, u.high)], low: [put(p.low, u.low)], close: [put(p.close, u.close)], text: [put(p.text, u.text)]}, [0])
+      .then(function(){ return at.length ? Plotly.restyle(gd, {y: ys}, at) : 0; })
+      .then(function(){ return Plotly.restyle(gd, {x: [vx], y: [vy], "marker.color": [vc], hovertext: [vh]}, [1]); })
+      .then(function(){ return Object.keys(lay).length ? Plotly.relayout(gd, lay) : 0; }).then(done, done);
+    return true;
+  };
   var busy = false;
   function done(){ busy = false; }                       // a failed relayout must not stop the y re-fit for good
   // After any zoom or pan: never show empty dates past the first / last candle, nor empty prices past the candles in view
@@ -480,6 +517,26 @@ _JS = r"""
 """
 
 
+def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str) -> dict:
+    """What the 30-second check sends to a chart already on the page (_JS __lvLive): the newest candle with its hover, the last value of every
+    average, its volume bar (None under VOL_MIN) and the AH / Pre line. key: "SPY Daily", the start of the chart's title."""
+    day, bar = df.index[-1], df.iloc[-1]
+    num = lambda v: float(v) if v == v and v is not None else None
+    lines = {n if isinstance(n, str) else f"SMA({n})": num(s.reindex(df.index).iloc[-1]) for n, s in smas.items()}
+    if "ST" in df.columns:
+        lines.update({name: num(bar["ST"]) if bar["STtrend"] == side else None for side, name in ((1, "Supertrend bull"), (-1, "Supertrend bear"))})
+    vx, vy, vc, vh = volume_bars(df.iloc[-1:]) if "VolAvg20" in df else ([], [], [], [])
+    return dict(key=key, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
+                vol=[vy[0], vc[0], vh[0]] if vx else None, **{k.lower(): float(bar[k]) for k in ("Open", "High", "Low", "Close")},
+                ah=dict(price=ah["price"], text=ah_text(ah), hover=pricefeed.outside_text(ah, ah.get("close") or float(bar["Close"]))) if ah else None)
+
+
+def live_script(updates: dict) -> str:
+    """The script that hands live_update's answers ({"Daily": ..., "Weekly": ...}) to the charts on the page."""
+    return ("<script>(function(){ var u = " + json.dumps(updates).replace("<", "\\u003c") + ", f = window.__lvLive || {};"      # (no tag in it: st.html would drop the script)
+            " for (var k in u) if (f[k]) f[k](u[k]); })();</script>")
+
+
 def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                weekly: bool, height: int = 820, inline_js: bool = False, txt_zones: list[dict] | None = None,
                ah: dict | None = None, more: list[tuple] | None = None) -> str:
@@ -491,7 +548,7 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
     rg = fig._levels_ranges
     day = lambda t: pd.Timestamp(t).strftime("%Y-%m-%d %H:%M:%S")
     r = rg["y_full"]
-    js = _JS % dict(id=div_id, times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
+    js = _JS % dict(id=div_id, key=json.dumps(title.split(" – ")[0]), times=json.dumps([int(t.value // 10 ** 6) for t in df.index]),
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"),

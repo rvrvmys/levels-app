@@ -2,6 +2,8 @@
 support / resistance zones (spy_qqq_levels.py, unchanged) and supply / demand zones (zone_tools.py) drawn over them."""
 import importlib
 import warnings
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -39,7 +41,7 @@ up days, red for down days; a reversal wick flips the colour, Dojis get no bar. 
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
 6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. A dotted black line shows the last price outside the session: AH after the close, Pre (premarket) from 3 AM Central to the open. Type a ticker anywhere on the page and press Enter to
-chart it. Zooming out on the price axis makes the chart shorter;
+chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle, its averages and the AH / Pre line; zones stay as they are until Show charts. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
@@ -53,7 +55,8 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             "header[data-testid='stHeader'], header[data-testid='stHeader'] div {background: transparent; pointer-events: none !important} "
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
             "[class*='st-key-toprow'] [data-testid='stColumn'], [class*='st-key-head_'] [data-testid='stColumn'] {flex: 0 0 auto !important; width: auto !important; min-width: 0} "
-            "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} "
+            "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} [class*='st-key-toprow'] [data-testid='stHorizontalBlock'] {column-gap: 0.85rem} "
+            ".lvtime {font-size: 0.875rem; white-space: nowrap; line-height: 30px} "
             "[class*='st-key-toprow'] div[data-testid='stTextInput'] {width: 80px} [class*='st-key-toprow'] label p {white-space: nowrap} "   # content-sized, never cut off
             "div[data-testid='stTextInputRootElement'] {height: 30px; min-height: 30px} "
             "div[data-testid='stTextInput'] input {height: 30px; padding: 2px 8px} "
@@ -69,26 +72,37 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
 def history(ticker: str) -> dict:
     """Yahoo's dividend-adjusted bars per timeframe, every session checked (quotes.whole), kept 15 minutes."""
     warnings.filterwarnings("ignore")
-    return {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
-            for tf, cfg in lv.TIMEFRAMES.items()}
+    at, out = datetime.now(quotes.NY), {tf: lv.fetch_data(ticker, cfg["fetch_period"], cfg["interval"], keep_blank_close=True)
+                                        for tf, cfg in lv.TIMEFRAMES.items()}
+    for df in out.values():
+        df.attrs["at"] = at
+    return out
 
 
 @st.cache_data(ttl=20, show_spinner=False)
 def load(ticker: str) -> dict:
-    """The history with today's candle from the real-time quote, asked again on every Show (owner, 2026-12-23)."""
-    raw = history(ticker)
+    """The history with today's candle from the real-time quote, asked again on every Show (owner, 2026-12-23). The daily bars' attrs: "ah" the
+    AH / Pre line, "at" when the newest price was fetched (Yahoo's kept history, when no other source had today's)."""
+    raw, now = history(ticker), datetime.now(quotes.NY)
     tfs = {cfg["interval"]: tf for tf, cfg in lv.TIMEFRAMES.items()}
     d, w = tfs.get("1d"), tfs.get("1wk")
     if d:                                          # today's candle the stdist way: Tradier, Yahoo, Finnhub (owner, 2026-12-21)
         found = raw[d].attrs
         raw[d] = quotes.today_candle(ticker, raw[d])
+        fresh = raw[d].attrs.get("live")
         if w:
             raw[w] = pricefeed.week_from_days(raw[w], raw[d], ticker)
         line = quotes.after_hours(ticker)
         if line:                                   # its change is from the last official close, on the weekly chart too
             line["close"] = float(raw[d]["Close"].iloc[-1])
-        raw[d].attrs = {**found, "ah": line}       # the AH / Pre line (owner, 2026-12-23, 12-31)
+        raw[d].attrs = {**found, "ah": line, "at": now if fresh or line else found.get("at", now)}       # the AH / Pre line (owner, 2026-12-23, 12-31)
     return raw
+
+
+def bars_shown(raw, cfg: dict):
+    """The chart's bars with their SMAs and the 20-bar average volume, all from the full history."""
+    shown = lv.prepare(raw, cfg)
+    return shown.assign(VolAvg20=raw["Volume"].rolling(charts.VOL_AVG_BARS).mean().reindex(shown.index))   # candle hover: relative volume (owner, 2026-12-20)
 
 
 def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: float = wb.SD_BOX_ATR, show: tuple = (True, True, True)):
@@ -98,8 +112,7 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
     3 years, is there only when the period before has no zone above the price, or none below it, and the older candles have
     one: that period's zones plus the older ones on that side (wb.fill_side, as stdist), each kind by itself; a textbook
     zone alone does not call for it (unless only those are drawn). show: which kinds are drawn."""
-    shown = lv.prepare(raw, cfg)                                   # the chart's bars, SMAs on the full history
-    shown = shown.assign(VolAvg20=raw["Volume"].rolling(charts.VOL_AVG_BARS).mean().reindex(shown.index))   # candle hover: relative volume (owner, 2026-12-20)
+    shown = bars_shown(raw, cfg)
     close, before = float(shown["Close"].iloc[-1]), float(shown["Close"].iloc[-2])
     weekly = cfg["interval"] == "1wk"
     finds = (lambda seen: [dict(z, x0=seen.index[0], label=f"{z['type']} {z['low']:.2f}–{z['high']:.2f} ({z['touches']}x)")
@@ -123,11 +136,50 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
         for z in zs:
             if z.get("older"):
                 z["label"] += f" - from before the last {'2 years' if weekly else '12 months'}"
+    shown, smas = averages(raw, shown, cfg)
+    return shown, periods, smas
+
+
+def averages(raw, shown, cfg: dict):
+    """(the chart's bars with the Supertrend added, {name or length: average})."""
     st_ = charts.supertrend(raw).reindex(shown.index)                      # on the full history (owner, 2026-12-21)
     shown = shown.assign(ST=st_["supertrend"], STtrend=st_["trend"])
     smas = {"EMA(9)": raw["Close"].ewm(span=9, adjust=False).mean().reindex(shown.index)}   # EMA 9 too, daily and weekly (owner, 2026-12-21)
     smas.update({n: shown[f"SMA{n}"] for n in cfg["smas"]})
-    return shown, periods, smas
+    return shown, smas
+
+
+AUTO_SECONDS = 30
+
+
+def on_chart(data: dict) -> dict:
+    """What the 30-second check compares: the newest candle's date of each chart, and which line is drawn (AH, Pre or none)."""
+    line = data["Daily"].attrs.get("ah")
+    return {"days": [df.index[-1] for df in data.values()], "line": line["kind"] if line else None}
+
+
+def live(ticker: str):
+    """The time of the last fetch, and with Auto refresh every 30 seconds a new quote (owner, 2026-12-31): only the newest candle, its averages
+    and the AH / Pre line are redrawn, in the page (charts._JS); a new day's candle, or the line coming or going, redraws the page."""
+    seen, script, failed = st.session_state, "", ""
+    if not seen.pop("lv_page_run", False) and quotes.prices_move():      # (the page itself has just drawn the charts)
+        try:
+            data = load(ticker)
+            daily, now = data["Daily"].attrs, on_chart(data)
+            was = seen["lv_on_chart"]
+            if daily["at"] > seen["lv_at"] and now["days"] >= was["days"]:      # not an older kept price after a failed request
+                if now["days"] != was["days"] or (now["line"] and now["line"] != was["line"]) or (was["line"] and not now["line"] and quotes.in_session()):
+                    st.rerun()
+                seen["lv_at"] = daily["at"]
+                updates = {}
+                for tf, cfg in lv.TIMEFRAMES.items():
+                    shown, smas = averages(data[tf], bars_shown(data[tf], cfg), cfg)
+                    updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}")
+                script = charts.live_script(updates)
+        except Exception:                                    # the next check may work
+            failed = " (the last check failed)"
+    at = seen["lv_at"].astimezone(ZoneInfo("America/Chicago"))
+    st.html(f"<div class='lvtime'>Last fetch {f'{at:%I:%M:%S %p}'.lstrip('0')}{failed}</div>{script}", unsafe_allow_javascript=True)
 
 
 KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Enter draws it (owner, 2026-12-21)
@@ -159,9 +211,9 @@ KEYS_JS = """<script>(function () {   // type a ticker anywhere on the page, Ent
 })();</script>"""
 
 
-row = st.container(key="toprow").columns(8, vertical_alignment="center")   # one line, each part as wide as it needs (owner, 2026-12-20)
+row = st.container(key="toprow").columns(10, vertical_alignment="center")   # one line, each part as wide as it needs (owner, 2026-12-20)
 ticker = quotes.yahoo_ticker(row[0].text_input("Ticker", value="SPY", max_chars=10, label_visibility="collapsed", placeholder="Ticker"))
-row[1].button("Show charts")                     # Enter in the box shows them too
+pressed = row[1].button("Show charts")           # Enter in the box shows them too
 show_sr = row[2].checkbox("Support / resistance", value=True)   # which zone methods to draw, all on by default (owner, 2026-12-18)
 show_sd = row[3].checkbox("Supply / demand", value=True)
 show_txt = row[4].checkbox("Textbook", value=True)
@@ -170,8 +222,10 @@ connect_atr = row[5].number_input("Connect", min_value=0.001, max_value=3.0, val
 box_atr = row[6].number_input("Box cap", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05, format="%.2f",
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
+auto = row[7].checkbox("Auto refresh", value=False, help="Every 30 seconds, 3 AM to 7 PM Central on trading days: a new quote for the newest "
+                       "candle, its averages and the AH / Pre line. Your zoom stays. Zones change only with Show charts. Last fetch: Central time.")   # owner, 2026-12-31
 try:
-    row[7].html(KEYS_JS, unsafe_allow_javascript=True)   # in the input row's spare column: no extra space
+    row[8].html(KEYS_JS, unsafe_allow_javascript=True)   # in the input row's spare column: no extra space
 except TypeError:                                       # an older Streamlit: the box still works as before
     pass
 
@@ -182,6 +236,11 @@ st.markdown("<div style='color: #000; font-size: 0.85rem; margin: -0.7rem 0 -0.5
 if not ticker.replace("-", "").replace(".", "").replace("^", "").isalnum():
     st.error("Enter a valid ticker symbol, for example SPY or AAPL.")
     st.stop()
+if pressed:                                            # always a new quote and the whole chart (owner, 2026-12-31)
+    st.session_state["lv_presses"] = st.session_state.get("lv_presses", 0) + 1
+    load.clear(ticker)
+    if not (pricefeed.tradier_symbol(ticker) or ticker in quotes.INDEX_AT_TRADIER):      # today's price is in Yahoo's bars
+        history.clear(ticker)
 try:
     with st.spinner(f"Loading {ticker}…"):
         data = load(ticker)
@@ -193,6 +252,10 @@ for df in data.values():                               # a day of prices nobody 
         st.error("### Missing price data\n" + "\n".join(f"- {x}" for x in df.attrs["problems"]))
     if df.attrs.get("notes"):
         st.caption(" · ".join(df.attrs["notes"]))
+
+st.session_state.update(lv_page_run=True, lv_at=data["Daily"].attrs["at"], lv_on_chart=on_chart(data))
+with row[9]:
+    st.fragment(live, run_every=AUTO_SECONDS if auto else None)(ticker)
 
 ah = next((df.attrs["ah"] for df in data.values() if df.attrs.get("ah")), None)   # the last after-hours or premarket trade: a line on both charts, nothing else uses it
 for tf, cfg in lv.TIMEFRAMES.items():
@@ -211,7 +274,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
             zones, sd_zones, smas, tf == "Weekly", height)
     try:                                       # the chart drawn into the page itself, no frame: no scroll bar inside it,
-        st.html(charts.chart_div(*args, txt_zones=txt, ah=ah, more=periods[1:]), unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
+        st.html(charts.chart_div(*args, txt_zones=txt, ah=ah, more=periods[1:]) + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
     except TypeError:                          # an older Streamlit without JavaScript in st.html: the framed chart
         st.iframe(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10) if hasattr(st, "iframe") else \
             components.html(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10)

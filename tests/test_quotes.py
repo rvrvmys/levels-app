@@ -278,3 +278,28 @@ def test_spx_is_yahoos_when_tradier_has_nothing_usable(monkeypatch):
             return json.dumps({"quotes": {"quote": q}}), {}
         monkeypatch.setattr(pricefeed, "_get", get)
         assert quotes.today_candle("^SPX", yahoo, now).equals(yahoo)
+
+
+def test_the_30_second_check_runs_4_am_to_8_pm_on_trading_days():
+    at = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=quotes.NY)
+    assert [quotes.prices_move(at(31, h)) for h in (3, 4, 12, 19, 20)] == [False, True, True, True, False]
+    assert not quotes.prices_move(at(25, 12)) and not quotes.prices_move(at(26, 12))      # holiday, Saturday
+    assert [quotes.in_session(at(31, h, m)) for h, m in ((9, 29), (9, 30), (16, 0), (16, 1))] == [False, True, True, False]
+
+
+def test_live_update_is_the_newest_candle_only():
+    """Owner, 2026-12-31: the check redraws only the candle; the script holds no tag, or st.html would drop it."""
+    import charts
+    days = pd.bdate_range(end="2026-12-31", periods=40)
+    df = pd.DataFrame({"Open": 100.0, "High": 103.0, "Low": 99.0, "Close": 102.0, "Volume": 1e6}, index=days)
+    df.iloc[-1] = [100.0, 104.0, 99.5, 103.02, 3e6]
+    df = df.assign(VolAvg20=1.5e6, ST=95.0, STtrend=1)
+    ah = {"price": 110.0, "at": NOW, "kind": "AH", "close": 103.02}
+    u = charts.live_update(df, {"EMA(9)": df["Close"], 21: df["Close"] * float("nan")}, ah, "NVDA Daily")
+    assert (u["open"], u["high"], u["low"], u["close"]) == (100.0, 104.0, 99.5, 103.02) and "+1.00%" in u["text"] and "2.00x; 31/12/26" in u["text"]
+    assert u["lines"] == {"EMA(9)": 103.02, "SMA(21)": None, "Supertrend bull": 95.0, "Supertrend bear": None}
+    assert u["vol"][0] == 2.0 and u["ah"]["text"] == "<b>AH 110.00</b>" and pd.Timestamp(u["t"], unit="ms") == days[-1]
+    script = charts.live_script({"Daily": u})
+    assert script.count("<") == 2 and "NaN" not in script
+    page = charts.chart_html(df, "NVDA Daily – zones", [], [], {}, False)
+    assert 'u.key !== "NVDA Daily"' in page

@@ -111,6 +111,17 @@ def yahoo_price(ticker: str) -> float | None:
         return None
 
 
+def prices_move(now: datetime | None = None) -> bool:
+    """Whether the 30-second check can find anything new: 4 AM to 8 PM New York of a trading day."""
+    now = now or datetime.now(NY)
+    return 4 <= now.hour < 20 and bool(pricefeed.sessions(now.date(), now.date())[0])
+
+
+def in_session(now: datetime | None = None) -> bool:
+    now = now or datetime.now(NY)
+    return bool(pricefeed.sessions(now.date(), now.date())[0]) and now.replace(hour=9, minute=30, second=0, microsecond=0) <= now <= session_close(now.date())
+
+
 def _still_last(day, now: datetime) -> bool:
     """No session has opened since `day`'s, so the last price is still that day's close: the day itself, the night after
     it, the weekend and holidays, until 9:30 AM New York of the next session."""
@@ -136,6 +147,7 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
     bar = tradier_day(ticker, session) if over else None      # in the evening Tradier's quote is cleared, its daily bar is not
     if bar:
         df.loc[pd.Timestamp(session)] = pd.Series(bar)
+        df.attrs["live"] = True
         return df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
     if over:                                            # (before Yahoo's whole candle too: its volume is low the same evening)
         q = finviz_day(ticker, session, now, df)
@@ -143,6 +155,7 @@ def today_candle(ticker: str, daily: pd.DataFrame, now: datetime | None = None) 
         row = {"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["price"],
                "Volume": q["volume"] or (float(df["Volume"].iloc[-1]) if last_day == session else 0.0)}
         df.loc[pd.Timestamp(session)] = pd.Series(row)
+        df.attrs["live"] = True                         # asked just now, not from the kept history (app.load: the time of the last fetch)
     elif last_day and _still_last(last_day, now) and pd.isna(df["Close"].iloc[-1]):   # Yahoo's bar, no close yet
         price = finnhub_price(ticker, last_day) or yahoo_price(ticker)
         if price:
