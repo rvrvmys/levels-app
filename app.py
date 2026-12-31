@@ -37,7 +37,7 @@ Labels count tips, bases, rejections, supports and visits.</p>
 <b>blinking</b> one is a breakout. Labels are short: point at one for its full description.</p>
 <h5>Intraday: 5, 15 and 30 minutes, 4 hours</h5>
 <p>The <i>Intraday</i> list adds a chart over the daily one, in regular hours and Central time. A double click
-shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, SMA 21, SMA 50 and VWAP (from each day's open, not on 4 hours), with the daily chart's 6-month zones.</p>
+shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, SMA 21, SMA 50 and VWAP (from each day's open, not on 4 hours), with the daily chart's nearest levels: two supply, two demand, one support, one resistance, when the prices on screen reach them.</p>
 <h5>Volume</h5>
 <p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -192,13 +192,22 @@ def five_drawn(five) -> tuple:
     return five.attrs["minutes"], five.index[0], five.attrs["base"]
 
 
-def as_bands(zones: list, sd_zones: list, txt: list) -> list[dict]:
-    """The daily chart's zones as intraday.chart_div takes them, in the same looks."""
-    out = [dict(low=z["low"], high=z["high"], color=charts.GREEN if z["type"] == "Support" else charts.RED, fill=True, label=charts.short_label(z), full=z["label"]) for z in zones]
-    for z in sd_zones + txt:
-        gone = z.get("broken") or z.get("breakout")
-        out.append(dict(low=z["low"], high=z["high"], color=z["color"], since=z["x0"], label=charts.short_label(z), full=z["label"], blink=bool(z.get("breakout")),
-                        dash="dash" if gone else "dot" if "pattern" in z else "solid"))
+FIVE_ZONES = {"Supply": 2, "Demand": 2, "Resistance": 1, "Support": 1}      # daily levels on the intraday chart (owner, 2026-12-31; no textbook ones)
+
+
+def as_bands(zones: list, sd_zones: list, price: float) -> list[dict]:
+    """The daily chart's zones for intraday.chart_div, in the same looks: of each kind the nearest to the price, as many as FIVE_ZONES says. One
+    outside the prices on screen does not show (the chart's scale follows its candles)."""
+    kind = lambda z: z.get("side") or z["type"]
+    away = lambda z: max(z["low"] - price, price - z["high"], 0.0)
+    out = []
+    for name, most in FIVE_ZONES.items():
+        for z in sorted((z for z in zones + sd_zones if kind(z) == name), key=away)[:most]:
+            band = dict(low=z["low"], high=z["high"], label=charts.short_label(z), full=z["label"])
+            if name in ("Support", "Resistance"):
+                out.append({**band, "color": charts.GREEN if name == "Support" else charts.RED, "fill": True})
+            else:
+                out.append({**band, "color": z["color"], "since": z["x0"], "blink": bool(z.get("breakout")), "dash": "dash" if z.get("broken") or z.get("breakout") else "solid"})
     return out
 
 
@@ -343,7 +352,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
                     five, notes = five_minutes(ticker, data[tf], five_kind)
                 if notes:
                     st.caption(" · ".join(notes))
-                st.html(intraday.chart_div(five, ticker, as_bands(*periods[0]), int(560 * tall / 100), ".lvsub-five")
+                st.html(intraday.chart_div(five, ticker, as_bands(*periods[0][:2], float(five["Close"].iloc[-1])), int(560 * tall / 100), ".lvsub-five")
                         + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)
                 st.session_state["lv_five"] = five_drawn(five)
             except Exception as exc:

@@ -86,7 +86,8 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
   hours, Central time, candles side by side with no gap for nights or weekends. A double click shows more: 5 min 2 / 5 / 10 days, 15 min
   5 / 10 / 20 days, 30 min 10 / 20 days, 4 hour 1 / 3 / 6 months (two candles a day, 8:30 to 12:30 and 12:30 to 3:00, as TradingView). EMA 9,
   SMA 21, SMA 50 of the chosen candles and VWAP (from each day's open; none on 4 hour, for an index or a coin), with the daily chart's
-  opening zones; their labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
+  levels nearest to the price (owner, 2026-12-31): two supply, two demand, one support, one resistance, no textbook ones (`FIVE_ZONES` in
+  `app.py`). One outside the prices on screen does not show; labels stay in view while a part of the zone is. Hover: the change is from the day before's official close.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
     Yahoo's hourly candles before the last 25 days (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).
