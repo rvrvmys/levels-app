@@ -94,20 +94,23 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
     go apart, a thin line leads to the level. Filled tags (`app.daily_marks`): **D.ST**, the daily Supertrend, green while the newest price is
     over it, red under it, and the nearest daily average above and the nearest below the price in their colors. One beyond the prices on
     screen has its tag at that edge with an arrow. Auto refresh moves, picks and colors the tags; the zones change with Show charts.
-  - Nothing weekly is on it (owner, 2027-01-01). The **daily chart** has the weekly chart's levels, with bold **W.** names right of the candles: every day its averages
-    within 2 daily ATR of the price (`weekly_averages`, `WEEKLY_NEAR_ATR`; light dots over the newest candles; Auto refresh moves them, which ones show changes with
-    Show charts), and on the week's last trading day (a Friday, or the day before a holiday Friday) until the next week begins (`intraday.week_over`) its nearest standing
-    zone above and below the price, of any kind, 1 year first, then its longer periods (`weekly_bands`: light dotted boxes; at the edge with an arrow when off the opening view).
+  - Nothing weekly is on it (owner, 2027-01-01). The **daily chart** has the weekly chart's levels, every day, with bold **W.** names right of the candles: its averages
+    within 2 daily ATR of the price (`weekly_averages`, `WEEKLY_NEAR_ATR`; light dots over the newest candles; Auto refresh moves, shows and hides them), and its nearest standing
+    zone above and below the price, also only within 2 daily ATR (from its near edge; so there may be none; as of Show charts), of any kind, 1 year first, then its longer periods (`weekly_bands`: light dotted boxes, a textbook one named without its pattern; at the edge with an arrow when off the opening view).
   - **ORB H / ORB L** (owner, 2027-01-01): high and low of the newest day's first candle of the chart's own size (5, 15 or 30 minutes, 4 hours), from when it is
-    finished; regular-hours tickers only. **PDH / PDL / PDC**: the previous day's daily candle (`previous_day`: the newest one dated before today, New York). Lines
-    from the day's first candle to the right edge, tags in the strip (`day_levels`). The daily chart has PDH / PDL / PDC as short dashed lines at its right end.
+    finished; regular-hours tickers only. **PDH / PDL / PDC**: the daily candle before the chart's newest day (`previous_day`). Lines
+    from the day's first candle to the right edge, tags in the strip (`day_levels`). The daily chart has PDH / PDL / PDC as short dashed lines at its right end, there of the newest
+    session before today (New York): ahead of the open and on a day without a session that is the last one, while the intraday chart, still showing that
+    day, has the day before it. The hover names the date.
   - **Trend lines** (owner, 2027-01-01; `trend_lines`, the daily and weekly charts too, each from its own candles): at most one rising line under the price through swing lows (blue) and one
     falling line over it through swing highs (pink). A swing: the lowest / highest of 4 candles on both sides, in the last 130 finished candles; two at least 10
     candles apart; no finished close beyond the line, no wick beyond it by more than a quarter of the average candle. The nearest to the price shows; one
     touched three times or more goes first when near, and is thicker. The newest candle takes no part in finding them. One a candle closed
     through blinks and stays for 5 more candles (`TREND_KEEP`), on the weekly chart one more week, beside the next one that stands (daily and weekly: as of Show charts).
+    The **Trends** box in the top row (on at first) switches them off on every chart.
   - **Volume bars** and `Rel Vol` in the hover (owner, 2027-01-01): the daily chart's rules below, over the average of the chart's own 20 candles (regular hours
-    only); none for an index or a coin. The pane (90 px) is added under the chart's height.
+    only); none for an index or a coin. The axis ends at 5x at most, the hover has
+    the full number. The pane (90 px) is added under the chart's height.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
     Yahoo's hourly candles before those (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).

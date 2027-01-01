@@ -246,9 +246,9 @@ def test_previous_day_and_trend_lines_come_before_the_ah_line():
     df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=idx)
     fig = charts.build_figure(df, "X Daily", [], [], {}, False, ah=dict(price=115.0, at=pd.Timestamp("2026-12-25 18:00", tz="America/New_York"), kind="AH"),
                               prev=intraday.previous_day(df), trends=[dict(side="up", x0=100, y0=109.0, slope=0.1, touches=3, crossed=None), dict(side="up", x0=90, y0=109.0, slope=0.1, touches=2, crossed=2)],
-                              weekly_averages=[dict(name="W.EMA(9)", price=113.0, color="#7CC47F")])
+                              weekly_averages=[dict(name="W.EMA(9)", price=113.0, color="#7CC47F", near=True), dict(name="W.SMA(50)", price=80.0, color="#000000", near=False)])
     names = [a.text for a in fig.layout.annotations]
-    assert [n.split()[0] for n in names[:3]] == ["W.EMA(9)", "PDH", "PDL"] and "AH" in names[-1] and fig.layout.shapes[-1].y0 == 115.0          # (_JS moves the last one)
+    assert [n.split()[0] for n in names[:3]] == ["W.EMA(9)", "W.SMA(50)", "PDH"] and [a.visible for a in fig.layout.annotations[:2]] == [True, False] and "AH" in names[-1] and fig.layout.shapes[-1].y0 == 115.0          # (_JS moves the last one)
     assert "0.996" in next(t for t in fig.data if t.name == "Trend up crossed").line.color and fig.layout.shapes[0].name == "W.EMA(9)"
     line = next(t for t in fig.data if t.name == "Trend up")
     assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and line.x[1] == df.index[-1]

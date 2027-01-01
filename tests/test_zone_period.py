@@ -110,11 +110,13 @@ def test_the_intraday_chart_takes_the_nearest_daily_levels():
     few = space["as_bands"]([], sd[4:], [], 100.0)                                   # only one stands: the broken one fills the other place
     assert [(z["low"], z["dash"], z["blink"], z["width"]) for z in few] == [(95, "solid", False, 1.4), (101, "dash", True, 2)]
     # the weekly chart's: one above, one below, of any kind, a broken one never
-    week = space["weekly_bands"]([(sr, sd, txt)], 100.0)
-    assert week[0]["x0"] == pd.Timestamp("2026-12-01") and [(z["low"], z["label"].split()[0], z["strong"]) for z in week] == [(103, "W.Supply", True), (95, "W.Demand", True)]
-    assert [z["low"] for z in space["weekly_bands"]([([], sd[:1], []), (sr, sd, txt)], 100.0)] == [125, 95]      # no zone below in 1 year: the 2 years'
-    assert [z["low"] for z in space["weekly_bands"]([(sr, sd, txt)], 103.5)] == [103, 95]                          # the price inside a supply zone: that one is the one above
-    assert space["weekly_bands"]([([], [], [])], 100.0) == []
+    week = space["weekly_bands"]([(sr, sd, txt)], 100.0, 30.0)
+    assert week[0]["x0"] == pd.Timestamp("2026-12-01") and [(z["low"], z["label"].split()[0]) for z in week] == [(103, "W.Supply"), (95, "W.Demand")]
+    assert space["as_band"](txt[1], weekly=True)["label"].startswith("W.Txt supply 115") and " DBR " in space["as_band"](txt[1])["label"]
+    assert [z["low"] for z in space["weekly_bands"]([([], sd[:1], []), (sr, sd, txt)], 100.0, 30.0)] == [125, 95]      # no zone below in 1 year: the 2 years'
+    assert [z["low"] for z in space["weekly_bands"]([(sr, sd, txt)], 103.5, 30.0)] == [103, 95]                          # the price inside a supply zone: that one is the one above
+    assert [z["low"] for z in space["weekly_bands"]([(sr, sd, txt)], 100.0, 3.5)] == [103] and space["weekly_bands"]([(sr, sd, txt)], 100.0, 2.9) == []      # only within reach, from the near edge
+    assert space["weekly_bands"]([([], [], [])], 100.0, 30.0) == []
     assert space["as_bands"]([], sd[:1], [], 100.0)[0]["low"] == 125 and space["as_bands"]([], [], [], 100.0) == []      # a box switched off
 
 
@@ -138,5 +140,4 @@ def test_weekly_averages_within_two_daily_atr():
     space = dict(charts=charts, WEEKLY_NEAR_ATR=2.0, bars_shown=lambda raw, cfg: raw, averages=lambda *a: (None, smas), lv=type("lv", (), dict(TIMEFRAMES={"Weekly": {}}, atr=staticmethod(lambda df: 2.0))))
     exec(compile(ast.Module([n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "weekly_averages"], []), "app", "exec"), space)
     data = {"Daily": pd.DataFrame({"Close": [99.0, 100.0]}), "Weekly": None}
-    assert [(m["name"], m["price"]) for m in space["weekly_averages"](data)] == [("W.EMA(9)", 103.0)]
-    assert [m["name"] for m in space["weekly_averages"](data, every=True)] == ["W.EMA(9)", "W.SMA(21)", "W.SMA(35)"]
+    assert [(m["name"], m["price"], m["near"]) for m in space["weekly_averages"](data)] == [("W.EMA(9)", 103.0, True), ("W.SMA(21)", 95.9, False), ("W.SMA(35)", 104.1, False)]

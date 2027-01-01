@@ -199,7 +199,7 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
                 ah: dict | None, pane: float, prev: dict | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> None:
     """One period's zones and labels (and the after-hours line) on fig: seen = the candles of the period, end = the bands'
     right end, pane = the price pane's height in pixels, prev = the previous day's high, low and close (intraday.previous_day),
-    weekly_zones = the weekly chart's nearest ones for the daily chart (app.weekly_bands), weekly_averages = its averages near the price (app.weekly_averages)."""
+    weekly_zones = the weekly chart's nearest ones for the daily chart (app.weekly_bands), weekly_averages = its averages, near: seen (app.weekly_averages)."""
     for z in zones:
         support = z["type"] == "Support"
         col = GREEN if support else RED
@@ -246,15 +246,16 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         taken.append((y, y + label_h))
         fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor="bottom", showarrow=False, text=z["label"] + {1: " \u2191", -1: " \u2193", 0: ""}[out],
                            font=dict(size=10, color=z["color"], weight=700), bgcolor="rgba(255,255,255,0.7)", **_full(z["full"]))
-    for m in weekly_averages or []:           # light dots over the newest candles in the average's color, its name as the zones' (owner, 2027-01-01)
+    for m in sorted(weekly_averages or [], key=lambda m: not m["near"]):      # (the far ones are there unseen: Auto refresh shows one that comes near) light dots over the newest candles in the average's color, its name as the zones' (owner, 2027-01-01)
         name, y = m["name"], m["price"] - label_h / 2
         for step in range(1, 13):             # where no other name is: at the line, else the nearest free place over or under it
             if not any(y < b - 1e-9 and a + 1e-9 < y + label_h for a, b in taken):
                 break
             y = m["price"] - label_h / 2 + (step + 1) // 2 * (1 if step % 2 else -1) * label_h / 2
-        taken.append((y, y + label_h))
-        fig.add_shape(type="line", name=name, x0=0.9, x1=1, y0=m["price"], y1=m["price"], xref="paper", yref="y", opacity=0.8, line=dict(color=m["color"], width=2.5, dash="2px,4px"))
-        fig.add_annotation(name=name, x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor="bottom", showarrow=False, text=average_text(m),
+        if m["near"]:
+            taken.append((y, y + label_h))
+        fig.add_shape(type="line", name=name, visible=m["near"], x0=0.9, x1=1, y0=m["price"], y1=m["price"], xref="paper", yref="y", opacity=0.8, line=dict(color=m["color"], width=2.5, dash="2px,4px"))
+        fig.add_annotation(name=name, visible=m["near"], x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor="bottom", showarrow=False, text=average_text(m),
                            font=dict(size=10, color=m["color"], weight=700), bgcolor="rgba(255,255,255,0.7)", **_full(f"Weekly chart's {name[2:]}: {m['price']:,.2f}"))
     spots = txt_label_spots(taken, txt_zones, label_h)
     for tz, (ty, tanchor) in zip(txt_zones, spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken), or at the period's start: a daily one can be older
@@ -332,7 +333,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     for t in trends or []:                    # intraday.trend_lines, to the newest candle; thicker with three touches (owner, 2027-01-01)
         at, crossed = [t["x0"], len(x) - 1], t["crossed"] is not None
         name, side = f"Trend {t['side']}{' crossed' if crossed else ''}", TREND_COLORS[t["side"]]
-        fig.add_trace(go.Scatter(x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", legendgroup=name, showlegend=name not in [o.name for o in fig.data],
+        fig.add_trace(go.Scatter(x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", showlegend=not crossed,
                                  line=dict(color=_blink(side) if crossed else side, width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")))
     pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
@@ -511,8 +512,9 @@ _JS = r"""
     ZONES.forEach(function(z){                                     // the weekly averages on the daily chart, their names move along
       z.shapes.forEach(function(s){
         var w = s.name && u.weekly[s.name], l = w && z.annotations.find(function(t){ return t.name === s.name; });
-        if (!w || !l || s.y0 === w[0]) return;
-        l.y += w[0] - s.y0; l.text = w[1]; s.y0 = s.y1 = w[0]; Object.assign(lay, zonesOf(SHOWN));
+        if (!w || !l || (s.y0 === w[0] && s.visible === w[2])) return;
+        l.y += w[0] - s.y0; l.text = w[1]; s.visible = l.visible = w[2];      // (only those near the price are seen)
+        s.y0 = s.y1 = w[0]; Object.assign(lay, zonesOf(SHOWN));
       });
     });
     if (u.ah && AH !== null) {
@@ -582,14 +584,14 @@ _JS = r"""
 def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str, weekly_averages: list[dict] | None = None) -> dict:
     """What the 30-second check sends to a chart already on the page (_JS __lvLive): the newest candle with its hover, the last value of every
     average, its volume bar (None under VOL_MIN) and the AH / Pre line. key: "SPY Daily", the start of the chart's title.
-    weekly_averages: all of the weekly chart's, those drawn on the daily one move."""
+    weekly_averages: app.weekly_averages, for the daily chart."""
     day, bar = df.index[-1], df.iloc[-1]
     num = lambda v: float(v) if v == v and v is not None else None
     lines = {n if isinstance(n, str) else f"SMA({n})": num(s.reindex(df.index).iloc[-1]) for n, s in smas.items()}
     if "ST" in df.columns:
         lines.update({name: num(bar["ST"]) if bar["STtrend"] == side else None for side, name in ((1, "Supertrend bull"), (-1, "Supertrend bear"))})
     vx, vy, vc, vh = volume_bars(df.iloc[-1:]) if "VolAvg20" in df else ([], [], [], [])
-    return dict(key=key, weekly={m["name"]: [m["price"], average_text(m)] for m in weekly_averages or []}, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
+    return dict(key=key, weekly={m["name"]: [m["price"], average_text(m), m["near"]] for m in weekly_averages or []}, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
                 vol=[vy[0], vc[0], vh[0]] if vx else None, **{k.lower(): float(bar[k]) for k in ("Open", "High", "Low", "Close")},
                 ah=dict(price=ah["price"], text=ah_text(ah), hover=pricefeed.outside_text(ah, ah.get("close") or float(bar["Close"]))) if ah else None)
 

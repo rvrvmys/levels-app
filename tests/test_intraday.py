@@ -214,18 +214,15 @@ def test_marks_go_to_the_page_and_with_every_refresh():
     assert intraday.live_update(df, "NVDA")["trends"] == df.attrs["trends"]
 
 
-def test_the_week_is_over_on_its_last_trading_day():
-    at = lambda d: datetime.fromisoformat(d + "T12:00").replace(tzinfo=intraday.NY)
-    over = ["2026-12-31", "2027-01-01", "2027-01-03", "2026-11-27", "2027-03-25", "2026-12-18"]      # before New Year's Day, that day, the Sunday, a half Friday, before Good Friday, a Friday
-    assert [d for d in over if not intraday.week_over(at(d))] == [] and not any(intraday.week_over(at(d)) for d in ("2026-12-30", "2027-01-04", "2026-12-17", "2027-03-24"))
-
-
 def test_opening_range_and_previous_day():
     daily = pd.DataFrame({"Open": [99.0, 100, 100], "High": [103.0, 104, 109], "Low": [97.0, 98, 99], "Close": [100.0, 101, 102], "Volume": 1.0}, index=pd.to_datetime(["2026-12-29", "2026-12-30", "2026-12-31"]))
-    prev = intraday.previous_day(daily, AT(31, 11))
-    assert prev == dict(day=date(2026, 12, 30), high=104.0, low=98.0, close=101.0) and intraday.previous_day(daily.iloc[:0], AT(31, 11)) is None
-    assert intraday.previous_day(daily, datetime(2027, 1, 1, 9, tzinfo=intraday.NY))["day"] == date(2026, 12, 31)           # a holiday: the last session
+    prev = intraday.previous_day(daily, date(2026, 12, 31))
+    assert prev == dict(day=date(2026, 12, 30), high=104.0, low=98.0, close=101.0) and intraday.previous_day(daily.iloc[:0], date(2026, 12, 31)) is None
+    assert intraday.previous_day(daily, date(2027, 1, 1))["day"] == date(2026, 12, 31)
     one, two = (intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", n)) for n in (1, 2))
+    for late in (_day("2026-12-31", 2), _day("2026-12-31", 2).iloc[:0]):                                                       # whatever today is, ahead of the open too: the day before the newest on the chart
+        f = intraday.frame("NVDA", pd.concat([_day("2026-12-29"), _day("2026-12-30")]), late, daily)
+        assert next(m for m in f.attrs["marks"] if m["name"] == "PDH")["price"] == (104.0 if len(late) else 103.0)
     assert intraday.day_levels(one, None) == []                                                                             # the first candle is not done
     assert [(m["name"], m["price"], m["start"]) for m in intraday.day_levels(two, prev)] == [
         ("ORB H", two["High"].iloc[78], 78), ("ORB L", two["Low"].iloc[78], 78), ("PDH", 104.0, 78), ("PDL", 98.0, 78), ("PDC", 101.0, 78)]

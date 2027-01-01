@@ -61,13 +61,6 @@ def sessions(now: datetime | None = None, count: int = 10) -> list[date]:
     return days[-count:]
 
 
-def week_over(now: datetime | None = None) -> bool:
-    """Is no trading day left this week after today: on its last one (a Friday, or the day before a holiday Friday) and until the next week begins."""
-    day = (now or datetime.now(NY)).astimezone(NY).date()
-    sunday = day + timedelta(days=6 - day.weekday())
-    return day == sunday or not pricefeed.sessions(day + timedelta(days=1), sunday)[0]
-
-
 def moving(now: datetime | None = None) -> bool:
     """Whether a new candle can come: from the open until two minutes after the close."""
     now = now or datetime.now(NY)
@@ -292,9 +285,10 @@ def volume_side(o: float, h: float, l: float, c: float) -> str:
     return "red" if (h - c) / rng >= VOLUME_WICK and (c - o) / rng <= SMALL_BODY else "green"
 
 
-def previous_day(daily: pd.DataFrame, now: datetime | None = None) -> dict | None:
-    """The newest daily candle dated before today (New York): dict day, high, low, close. On a day without a session that is the last one there was."""
-    today_ = (now or datetime.now(NY)).astimezone(NY).date()
+def previous_day(daily: pd.DataFrame, before: date | None = None) -> dict | None:
+    """The newest daily candle dated before that day: dict day, high, low, close. Without one: before today (New York), so on a day without a session, or ahead of the
+    open, the last one there was."""
+    today_ = before or datetime.now(NY).date()
     done = daily[np.array([pd.Timestamp(t).date() < today_ for t in daily.index], dtype=bool)].dropna(subset=["High", "Low", "Close"])
     if done.empty:
         return None
@@ -353,7 +347,7 @@ def _best_lines(df: pd.DataFrame) -> list[dict]:
 
 def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> list[dict]:
     """Lines over the chart's newest day (owner, 2027-01-01), as marks with the candle they begin at (start): the opening range, high and low of the day's first
-    candle of this chart, once that candle is done (regular hours only); and the previous day's high, low and close."""
+    candle of this chart, once that candle is done (regular hours only); and prev, the high, low and close of the day before it (previous_day)."""
     days = df.index.date
     first = int((days == days[-1]).argmax())
     out = []
@@ -365,7 +359,7 @@ def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> lis
     return out
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True, now: datetime | None = None) -> pd.DataFrame:
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
@@ -395,7 +389,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     before = {d: official.get(p, float(last[p])) for p, d in zip(order, order[1:])}
     df["Before"] = days.map(before).astype(float)
     df = df[days.isin(order[-show[-1]:])]
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": trend_lines(df), "marks": day_levels(df, None if daily is None else previous_day(daily, now), regular)}
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": trend_lines(df), "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
     return df
 
 
@@ -452,16 +446,16 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
               dom_id: str = "chart-intraday", marks: list[dict] | None = None) -> str:
     """The chart as a piece of the page (st.html with JavaScript, or any page). name: the ticker. heading: the CSS selector of an element whose text says the
     period shown. plotly.js loads once, shared with the other charts of the page (lib_url: another copy, for tests).
-    zones: the levels to show, dicts low, high, color, label, full (its hover), fill, dash, blink, width, strong (a bold name, there also when the zone is not on screen). marks: price levels, dicts name, price,
-    color (without one: green while the newest price is over it, red under it), outline (a white tag with an edge of its color). Both stand in a strip right of the candles, a mark as a
+    zones: the levels to show, dicts low, high, color, label, full (its hover), fill, dash, blink, width. marks: price levels, dicts name, price,
+    color (without one: green while the newest price is over it, red under it). Both stand in a strip right of the candles, a mark as a
     filled tag (start: the candle it begins at, then a line from there; else light dots over the newest candles); df's own day_levels are added to them. height: of the price part,
-    the volume bars come under it. One outside the prices on screen has its tag at that edge, with an arrow (a zone out there shows only if strong)."""
+    the volume bars come under it. One outside the prices on screen has its tag at that edge, with an arrow (a zone out there does not show)."""
     from plotly.offline import get_plotlyjs_version
     kind = KINDS[df.attrs["minutes"]]
     marks = (marks or []) + df.attrs["marks"]
     room = VOL_PX + VOL_GAP if bool((df["VolAvg"] > 0).any()) else 0
-    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width", "strong")}} for z in zones]
-    names = [round(len(z["label"] or "") * (6.8 if z["strong"] else 5.7)) + (24 if z["strong"] else 12) for z in bands] + [round(len(f"{m['name']} {m['price']:.2f} ^") * 6.9) + 28 for m in marks + [dict(name="ORB H", price=float(df["High"].max()))]]      # (a refresh may bring a longer name)
+    bands = [{**{k: z.get(k) for k in ("low", "high", "color", "label", "full", "fill", "dash", "blink", "width")}} for z in zones]
+    names = [round(len(z["label"] or "") * 5.7) + 12 for z in bands] + [round(len(f"{m['name']} {m['price']:.2f} ^") * 6.9) + 28 for m in marks + [dict(name="ORB H", price=float(df["High"].max()))]]      # (a refresh may bring a longer name)
     right = STRIP + 12 + max([46] + names)
     run = _JS % dict(id=json.dumps(dom_id), key=_json(_key(df, name)), base=df.attrs["base"], first=json.dumps(df.index[0].isoformat()), series=_json(_series(df)),
                      zones=_json(bands), marks=_json(marks), trends=_json(df.attrs["trends"]), trendcolors=_json(TREND_COLORS), days=json.dumps(df.attrs["days"]), names=json.dumps(kind["names"]), title=json.dumps(kind["title"]), minutes=df.attrs["minutes"], colors=json.dumps(LINES), up=json.dumps(UP), down=json.dumps(DOWN),
@@ -498,9 +492,9 @@ _JS = r"""
     if (!isFinite(lo)) return fitY(-1, N());
     var pad = (hi - lo || hi * 0.002) * 0.05; return [lo - pad, hi + pad];
   }
-  function volY(a, b){                                            // the volume bars in view, at least to 2x
+  function volY(a, b){                                            // the volume bars in view, from 2x to 5x: a bad print or the open would flatten the others (the hover has its number)
     var top = 2; for (var i = Math.max(0, Math.ceil(a)); i <= Math.min(N() - 1, b); i++) top = Math.max(top, S.vy[i] || 0);
-    return [0, top * 1.08];
+    return [0, Math.min(top, 5) * 1.08];
   }
   function clock(m){ return ((m / 60 | 0) + 11) %% 12 + 1 + ":" + ("0" + m %% 60).slice(-2); }
   function wide(){ return Math.max(100, (gd.clientWidth || 1200) - 60 - RIGHT); }
@@ -525,8 +519,8 @@ _JS = r"""
   function ink(c){ return 0.3 * parseInt(c.slice(1, 3), 16) + 0.59 * parseInt(c.slice(3, 5), 16) + 0.11 * parseInt(c.slice(5, 7), 16) > 140 ? "#111" : "#fff"; }   // readable on a tag of that color
   function labels(y){
     ZONES.forEach(function(z){ z.at = null; });
-    var seen = ZONES.filter(function(z){ z.off = z.low >= y[1] ? 1 : z.high <= y[0] ? -1 : 0; return z.label && (z.strong || !z.off); });      // (a strong one out there: its name at that edge)
-    seen.forEach(function(z){ z.at = z.mid = z.off ? y[z.off > 0 ? 1 : 0] : (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2; });
+    var seen = ZONES.filter(function(z){ return z.label && z.low < y[1] && z.high > y[0]; });
+    seen.forEach(function(z){ z.at = z.mid = (Math.max(z.low, y[0]) + Math.min(z.high, y[1])) / 2; });
     MARKS.forEach(function(m){ m.at = m.edge = Math.min(Math.max(m.price, y[0]), y[1]); });                 // a mark beyond the prices on screen: its tag at that edge
     var px = (y[1] - y[0]) / Math.max(100, %(height)s - 120);
     var side = seen.concat(MARKS).sort(function(u, v){ return v.at - u.at || (v.price || v.low) - (u.price || u.low); });
@@ -535,13 +529,13 @@ _JS = r"""
     for (var i = side.length - 1, low = y[0] + 8 * px; i >= 0 && side[i].at < low; i--){ side[i].at = low; if (i) low += apart(side[i], side[i - 1]); }
     return seen.map(function(z){
       var mid = z.at;
-      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: mid, yref: "y", yanchor: "middle", showarrow: false, text: z.label + (z.off > 0 ? " \u2191" : z.off ? " \u2193" : ""),
-              font: {size: 10, color: z.color, weight: z.strong ? 700 : 400}, hovertext: z.full || z.label,
+      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: mid, yref: "y", yanchor: "middle", showarrow: false, text: z.label,
+              font: {size: 10, color: z.color}, hovertext: z.full || z.label,
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
     }).concat(MARKS.map(function(m){
-      var c = tone(m), pale = ink(c) === "#111", now = S.c[N() - 1], off = (m.price / now - 1) * 100;
-      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: m.at, yref: "y", yanchor: "middle", showarrow: false, borderpad: 2, bgcolor: m.outline ? "#fff" : c, bordercolor: c, borderwidth: m.outline ? 1.5 : 0,
-              font: {size: 11, color: m.outline ? (pale ? "#111" : c) : ink(c), weight: 700},
+      var c = tone(m), now = S.c[N() - 1], off = (m.price / now - 1) * 100;
+      return {x: 1, xref: "paper", xanchor: "left", xshift: STRIP + LEAD, y: m.at, yref: "y", yanchor: "middle", showarrow: false, borderpad: 2, bgcolor: c,
+              font: {size: 11, color: ink(c), weight: 700},
               text: m.name + " " + m.price.toFixed(2) + (m.price > y[1] ? " \u2191" : m.price < y[0] ? " \u2193" : ""),
               hovertext: (m.full || m.name) + " " + m.price.toFixed(2) + ", " + Math.abs(off).toFixed(1) + "%% " + (off > 0 ? "above" : "below") + " the price",
               hoverlabel: {bgcolor: "#FFF9C4", bordercolor: "#B8A200", font: {color: "#222", size: 12}}, captureevents: false};
@@ -557,9 +551,9 @@ _JS = r"""
       if (z.at === null) return;
       var c = z.color, n = parseInt(c.slice(1), 16);
       if (z.blink) c = "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)";      // the page blinks lines of this opacity (charts.BLINK_CSS)
-      if (!z.off) out.push(short({type: "rect", x0: 2, x1: STRIP}, {y0: z.low, y1: z.high}, {opacity: z.fill ? 0.3 : 1, fillcolor: z.fill ? z.color : "rgba(0,0,0,0)",
+      out.push(short({type: "rect", x0: 2, x1: STRIP}, {y0: z.low, y1: z.high}, {opacity: z.fill ? 0.3 : 1, fillcolor: z.fill ? z.color : "rgba(0,0,0,0)",
                                                                               line: {color: c, width: z.fill ? 0.5 : z.width || 1.4, dash: z.dash || "solid"}}));
-      out.push(lead(z.mid, z.at, z.color)); if (!z.off) out.push(dots(z.low, z.color, reach), dots(z.high, z.color, reach));
+      out.push(lead(z.mid, z.at, z.color)); out.push(dots(z.low, z.color, reach), dots(z.high, z.color, reach));
     });
     MARKS.forEach(function(m){
       if (m.price === m.edge) out.push(short({type: "line", x0: 2, x1: STRIP}, {y0: m.price, y1: m.price}, {line: {color: tone(m), width: 2.5}}),
@@ -582,8 +576,8 @@ _JS = r"""
       if (ly.some(function(v){ return v !== null; })) out.push({type: "scatter", mode: "lines", name: k, x: lx, y: ly, connectgaps: false, line: {color: COLORS[k], width: 1.6}, hoverinfo: "skip"});
     });
     TRENDS.forEach(function(t){ var n = parseInt(TCOLORS[t.side].slice(1), 16), tc = t.crossed !== null ? "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)" : TCOLORS[t.side];      // (the page blinks that opacity)
-                                   // trend lines, on to the right edge; thicker with three touches
-      out.push({type: "scatter", mode: "lines", name: "Trend " + t.side + (t.crossed !== null ? " crossed" : ""), legendgroup: t.side + (t.crossed !== null), showlegend: !out.some(function(o){ return o.legendgroup === t.side + (t.crossed !== null); }), x: [t.x0, end()], y: [t.y0, t.y0 + t.slope * (end() - t.x0)], line: {color: tc, width: t.touches > 2 ? 2.6 : 1.6, dash: "8px,3px"}, hoverinfo: "skip"});
+      // on to the right edge; thicker with three touches
+      out.push({type: "scatter", mode: "lines", name: "Trend " + t.side + (t.crossed !== null ? " crossed" : ""), showlegend: t.crossed === null, x: [t.x0, end()], y: [t.y0, t.y0 + t.slope * (end() - t.x0)], line: {color: tc, width: t.touches > 2 ? 2.6 : 1.6, dash: "8px,3px"}, hoverinfo: "skip"});
     });
     if (ROOM) out.push({type: "bar", name: "Rel volume", x: x, y: S.vy, yaxis: "y2", marker: {color: S.vc, opacity: 0.45}, hovertext: S.vt, hoverinfo: "text", showlegend: false});
     out.forEach(function(t){ old.forEach(function(o){ if (o.name === t.name && o.visible !== undefined) t.visible = o.visible; }); });   // a line switched off stays off
@@ -601,7 +595,7 @@ _JS = r"""
   function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
-  var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily " + (ZONES.some(function(z){ return z.strong; }) ? "and weekly " : "") + "zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(total)s, margin: {l: 60, r: RIGHT, t: 80, b: 40},
+  var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(total)s, margin: {l: 60, r: RIGHT, t: 80, b: 40},
     xaxis: {range: [a0, end()], tickangle: 0, rangeslider: {visible: false}, tickmode: "array", tickvals: t0["xaxis.tickvals"], ticktext: t0["xaxis.ticktext"], showgrid: true, gridcolor: "rgba(0,0,0,0.06)", zeroline: false, anchor: ROOM ? "y2" : "y"},
     yaxis2: {visible: ROOM > 0, domain: [0, ROOM ? (ROOM - %(gap)s) / PLOT : 0.001], range: volY(a0, end()), side: "left", fixedrange: true, ticksuffix: "x", nticks: 4, showgrid: true, gridcolor: "rgba(0,0,0,0.08)", zeroline: false},
     yaxis: {domain: [ROOM / PLOT, 1], range: y0, nticks: 16, tickformat: ",.2f", showgrid: true, gridcolor: "rgba(0,0,0,0.10)", zeroline: false},
