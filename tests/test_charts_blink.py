@@ -237,3 +237,16 @@ def test_right_margin_has_room_for_the_mouse_price():
     assert charts.price_px(9.0) == charts.price_px(600.0) == 46          # "12.34x" in the volume pane needs as much as "600.00"
     assert charts.price_px(97000.0) >= 9 * 6.7                           # the axis goes a little over the highest price: "101850.00"
     assert charts.right_margin([], 600.0) == 46
+
+
+def test_previous_day_and_trend_lines_come_before_the_ah_line():
+    import intraday
+    idx = pd.bdate_range("2026-06-01", periods=150)
+    c = pd.Series([100 + i * 0.1 for i in range(150)], index=idx)
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=idx)
+    fig = charts.build_figure(df, "X Daily", [], [], {}, False, ah=dict(price=115.0, at=pd.Timestamp("2026-12-25 18:00", tz="America/New_York"), kind="AH"),
+                              prev=intraday.previous_day(df), trends=[dict(side="up", x0=100, y0=109.0, slope=0.1, touches=3)])
+    names = [a.text for a in fig.layout.annotations]
+    assert [n.split()[0] for n in names[:3]] == ["PDH", "PDL", "PDC"] and "AH" in names[-1] and fig.layout.shapes[-1].y0 == 115.0          # (_JS moves the last one)
+    line = next(t for t in fig.data if t.name == "Trend up")
+    assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and line.x[1] == df.index[-1]

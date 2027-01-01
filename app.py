@@ -42,13 +42,18 @@ right of the candles: a short line or box at the level, light dots back over the
 Supertrend (green while the price is above it, red below), and the nearest daily average above and below the price; one off the screen has its tag at
 that edge with an arrow. On the week's last trading day also <b>W.</b>, the weekly chart's: its nearest zone above and below the price (bold) and its
 nearest average above and below (white tags with a colored edge).</p>
+<p><b>ORB H</b> and <b>ORB L</b> (dark cyan): the opening range, high and low of the newest day's first candle of the chosen size, once it is finished. <b>PDH</b>, <b>PDL</b>,
+<b>PDC</b> (brown, dashed; on the daily chart too): the previous day's high, low and close from the daily candles.</p>
+<h5>Trend lines (daily and intraday)</h5>
+<p>Dashed blue: a rising line under the price through two or more swing lows. Dashed pink: a falling line over it through swing highs. A swing is the lowest low or highest high
+of 4 candles on both sides, in the last 130 candles. The nearest line on each side shows, thicker when touched three times or more; one that a finished candle closed through is gone. Click its name over the chart to hide it.</p>
 <h5>Volume</h5>
-<p>Bars under the price show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
+<p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
 6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. A dotted black line shows the last price outside the session: AH after the close, Pre (premarket) from 3 AM Central to the open. Type a ticker anywhere on the page and press Enter to
-chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle, its averages and the AH / Pre line; zones stay as they are until Show charts. Zooming out on the price axis makes the chart shorter;
+chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle of the intraday, daily and weekly charts, its averages and the AH / Pre line; zones stay as they are until Show charts. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
@@ -261,9 +266,11 @@ def daily_marks(shown, smas: dict) -> list[dict]:
 
 
 def on_chart(data: dict) -> dict:
-    """What the 30-second check compares: the newest candle's date of each chart, and which line is drawn (AH, Pre or none)."""
+    """What the 30-second check compares: the newest candle's date of each chart, the day whose levels are marked as the previous one's, and
+    which line is drawn (AH, Pre or none)."""
     line = data["Daily"].attrs.get("ah")
-    return {"days": [df.index[-1] for df in data.values()], "line": line["kind"] if line else None}
+    prev = intraday.previous_day(data["Daily"])
+    return {"prev": prev and prev["day"], "days": [df.index[-1] for df in data.values()], "line": line["kind"] if line else None}
 
 
 def live(ticker: str):
@@ -276,7 +283,7 @@ def live(ticker: str):
             daily, now = data["Daily"].attrs, on_chart(data)
             was = seen["lv_on_chart"]
             if daily["at"] > seen["lv_at"] and now["days"] >= was["days"]:      # not an older kept price after a failed request
-                if now["days"] != was["days"] or (now["line"] and now["line"] != was["line"]) or (was["line"] and not now["line"] and quotes.in_session()):
+                if now["days"] != was["days"] or now["prev"] != was["prev"] or (now["line"] and now["line"] != was["line"]) or (was["line"] and not now["line"] and quotes.in_session()):
                     st.rerun()
                 seen["lv_at"] = daily["at"]
                 updates = {}
@@ -426,14 +433,16 @@ for tf, cfg in lv.TIMEFRAMES.items():
                 st.warning(f"Could not draw the {intraday.KINDS[five_kind]['head']} chart for {ticker}: {exc}")
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
+    # the daily chart's own: the previous day's high, low and close, and trend lines (owner, 2027-01-01)
+    own = dict(prev=intraday.previous_day(data[tf]), trends=intraday.trend_lines(shown)) if tf == "Daily" else {}
     args = (shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
             zones, sd_zones, smas, tf == "Weekly", height)
     try:                                       # the chart drawn into the page itself, no frame: no scroll bar inside it,
-        st.html(charts.chart_div(*args, txt_zones=txt, ah=ah, more=periods[1:]) + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
+        st.html(charts.chart_div(*args, txt_zones=txt, ah=ah, more=periods[1:], **own) + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)   # the page reflows (owner, 2026-12-21)
     except TypeError:                          # an older Streamlit without JavaScript in st.html: the framed chart
-        st.iframe(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10) if hasattr(st, "iframe") else \
-            components.html(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:]), height=height + 10)
+        st.iframe(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:], **own), height=height + 10) if hasattr(st, "iframe") else \
+            components.html(charts.chart_html(*args, txt_zones=txt, ah=ah, more=periods[1:], **own), height=height + 10)
     with st.expander(f"{tf}: support / resistance, supply / demand and textbook zones"):
         names = charts.names_of(shown.index, tf == "Weekly")
         for name, (zones, sd_zones, txt) in zip(names, periods):

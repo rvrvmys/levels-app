@@ -98,6 +98,15 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
     begins (`intraday.week_over`), also the weekly chart's nearest standing zone above and below the price, of any kind, 1 year first, then its
     longer periods (`weekly_bands`; bold names), and its nearest average above and below (`near_averages`; white tags with a colored edge).
     Off the screen both stand at that edge with an arrow.
+  - **ORB H / ORB L** (owner, 2027-01-01): high and low of the newest day's first candle of the chart's own size (5, 15 or 30 minutes, 4 hours), from when it is
+    finished; regular-hours tickers only. **PDH / PDL / PDC**: the previous day's daily candle (`previous_day`: the newest one dated before today, New York). Lines
+    from the day's first candle to the right edge, tags in the strip (`day_levels`). The daily chart has PDH / PDL / PDC as short dashed lines at its right end.
+  - **Trend lines** (owner, 2027-01-01; `trend_lines`, the daily chart too, not the weekly): at most one rising line under the price through swing lows (blue) and one
+    falling line over it through swing highs (pink). A swing: the lowest / highest of 4 candles on both sides, in the last 130 finished candles; two at least 10
+    candles apart; no finished close beyond the line, no wick beyond it by more than a quarter of the average candle. The nearest to the price shows; one
+    touched three times or more goes first when near, and is thicker. The newest candle counts only once it is finished.
+  - **Volume bars** and `Rel Vol` in the hover (owner, 2027-01-01): the daily chart's rules below, over the average of the chart's own 20 candles (regular hours
+    only); none for an index or a coin. The pane (90 px) is added under the chart's height.
   - 15 and 30 minutes are joined from the same 5-minute candles (`bars`). Those are Tradier's (finished days kept for the day, Show charts asks again; today's in real
     time), Yahoo's for a day Tradier lacks and for futures, coins and `^NDX`; every trading day is checked, also for holes. 4 hour adds
     Yahoo's hourly candles before those (`longer`), as Tradier has none that old; days its long answer lacks are asked for once more, and a day still without most of them is one candle from its daily bar (said on the page).

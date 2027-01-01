@@ -161,7 +161,7 @@ def test_the_four_hour_chart_goes_six_months_back(monkeypatch):
     whole, notes = intraday.longer("NVDA", past, now=AT(31, 11))
     assert notes == [] and sorted(set(whole.index.date)) == days[:-1] and len(asked) == 2 and asked[1][1] <= lost <= asked[1][2] and not whole.index.duplicated().any()
     f = intraday.frame("NVDA", df, _day("2026-12-31", 2), minutes=240)
-    assert len(set(f.index.date)) == 126 and f.attrs == {"base": len(f) - 1, "minutes": 240, "days": (21, 63, 126)} and f["SMA(200)"].notna().all() and f["VWAP"].isna().all()
+    assert len(set(f.index.date)) == 126 and (f.attrs["base"], f.attrs["minutes"], f.attrs["days"]) == (len(f) - 1, 240, (21, 63, 126)) and f["SMA(200)"].notna().all() and f["VWAP"].isna().all()
     u = intraday.live_update(f, "NVDA")
     assert u["key"] == "NVDA 4 hour" and len(u["c"]) == 1 and "4 hours" in intraday.chart_div(f, "NVDA", [])
     monkeypatch.setattr(intraday, "yahoo", lambda *a: (_ for _ in ()).throw(OSError("down")))
@@ -210,10 +210,60 @@ def test_older_days_come_from_yahoo_for_the_long_averages(monkeypatch):
 def test_marks_go_to_the_page_and_with_every_refresh():
     df, mark = intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", 2)), [dict(name="D.ST", price=104.5)]
     script = intraday.chart_div(df, "NVDA", [], marks=mark)
-    assert '"D.ST", "price": 104.5' in script and intraday.live_update(df, "NVDA", mark)["marks"] == mark and intraday.live_update(df, "NVDA")["marks"] == []
+    assert '"D.ST", "price": 104.5' in script and intraday.live_update(df, "NVDA", mark)["marks"] == mark + df.attrs["marks"]
+    assert intraday.live_update(df, "NVDA")["trends"] == df.attrs["trends"]
 
 
 def test_the_week_is_over_on_its_last_trading_day():
     at = lambda d: datetime.fromisoformat(d + "T12:00").replace(tzinfo=intraday.NY)
     over = ["2026-12-31", "2027-01-01", "2027-01-03", "2026-11-27", "2027-03-25", "2026-12-18"]      # before New Year's Day, that day, the Sunday, a half Friday, before Good Friday, a Friday
     assert [d for d in over if not intraday.week_over(at(d))] == [] and not any(intraday.week_over(at(d)) for d in ("2026-12-30", "2027-01-04", "2026-12-17", "2027-03-24"))
+
+
+def test_opening_range_and_previous_day():
+    daily = pd.DataFrame({"Open": [99.0, 100, 100], "High": [103.0, 104, 109], "Low": [97.0, 98, 99], "Close": [100.0, 101, 102], "Volume": 1.0}, index=pd.to_datetime(["2026-12-29", "2026-12-30", "2026-12-31"]))
+    prev = intraday.previous_day(daily, AT(31, 11))
+    assert prev == dict(day=date(2026, 12, 30), high=104.0, low=98.0, close=101.0) and intraday.previous_day(daily.iloc[:0], AT(31, 11)) is None
+    assert intraday.previous_day(daily, datetime(2027, 1, 1, 9, tzinfo=intraday.NY))["day"] == date(2026, 12, 31)           # a holiday: the last session
+    one, two = (intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", n)) for n in (1, 2))
+    assert intraday.day_levels(one, None) == []                                                                             # the first candle is not done
+    assert [(m["name"], m["price"], m["start"]) for m in intraday.day_levels(two, prev)] == [
+        ("ORB H", two["High"].iloc[78], 78), ("ORB L", two["Low"].iloc[78], 78), ("PDH", 104.0, 78), ("PDL", 98.0, 78), ("PDC", 101.0, 78)]
+    assert [m["name"] for m in intraday.day_levels(two, prev, regular=False)] == ["PDH", "PDL", "PDC"]
+
+
+def test_volume_bars_follow_the_daily_charts_rules():
+    import charts
+    import numpy as np
+    rng = np.random.default_rng(1)
+    for o, h, l, c in rng.uniform(1, 9, (3000, 4)):
+        h, l = max(o, h, l, c), min(o, h, l, c)
+        assert intraday.volume_side(o, h, l, c) == charts.volume_side(o, h, l, c)
+    assert (intraday.VOL_BARS, intraday.VOL_MIN, intraday.UP, intraday.DOWN) == (charts.VOL_AVG_BARS, charts.VOL_MIN, charts.UP, charts.DOWN)
+    assert (intraday.TREND_COLORS, intraday.PREV_COLOR) == (charts.TREND_COLORS, charts.PREV_COLOR)
+    past, now = _day("2026-12-30"), _day("2026-12-31", 2)
+    now.iloc[-1, now.columns.get_loc("Volume")] = 3 * float(past["Volume"].iloc[-1])
+    now.iloc[-1, [now.columns.get_loc(k) for k in ("Open", "High", "Low", "Close")]] = [100.0, 102.0, 100.0, 102.0]
+    f = intraday.frame("NVDA", past, now)
+    share, s = f["Volume"].iloc[-1] / f["Volume"].iloc[-20:].mean(), intraday._series(f)
+    assert s["vy"][-1] == round(share, 2) and s["vc"][-1] == intraday.UP and f"Rel Vol: {share:.2f}x; Vol: " in s["text"][-1]
+    assert set(intraday._series(intraday.frame("^SPX", past, now))["vy"]) == {None} and "height:560px" in intraday.chart_div(intraday.frame("^SPX", past, now), "^SPX", [])
+
+
+def _path(points, n):
+    """Candles whose lows run through (candle, low) points."""
+    import numpy as np
+    low = np.interp(range(n), *zip(*points))
+    return pd.DataFrame({"Open": low + 0.5, "High": low + 1.0, "Low": low, "Close": low + 0.5}, index=pd.date_range("2026-01-01", periods=n))
+
+
+def test_trend_lines():
+    up = _path([(0, 110), (10, 100), (20, 112), (30, 102), (40, 114), (50, 104), (60, 116)], 61)
+    line = next(t for t in intraday.trend_lines(up) if t["side"] == "up")
+    assert line["x0"] == 10 and line["y0"] == 100 and abs(line["slope"] - 0.1) < 1e-9 and line["touches"] == 3
+    down = 300 - up.rename(columns={"High": "Low", "Low": "High"})                                                          # upside down: the falling one
+    other = next(t for t in intraday.trend_lines(down) if t["side"] == "down")
+    assert other["y0"] == 200 and abs(other["slope"] + 0.1) < 1e-9 and other["touches"] == 3
+    broken = pd.concat([up, _path([(0, 104), (1, 104)], 2)])                                                                # closed under 105: gone once the candle is finished
+    assert any(t["side"] == "up" for t in intraday.trend_lines(broken.iloc[:-1])) and not any(t["side"] == "up" for t in intraday.trend_lines(broken))
+    assert intraday.trend_lines(up.iloc[:15]) == []
