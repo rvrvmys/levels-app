@@ -48,8 +48,8 @@ that edge with an arrow. Nothing weekly is on it.</p>
 nearest zone above and nearest below. Both only within 2 daily ATR of the price.</p>
 <h5>Trend lines (intraday, daily and weekly)</h5>
 <p>Dashed blue: a rising line under the price through swing lows. Dashed pink: a falling line over it through swing highs. The line joins the tips and bases (body ends) of
-swing candles within the <i>Connect</i> distance (x ATR), from any swing on: four or more when there are, else three, else two (three or more are thicker). A swing is the lowest low or highest high
-of 2 candles on both sides, in the last 130 candles. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
+swing candles within 0.030 ATR (its own setting, not the <i>Connect</i> box), from any swing on. Lines that reach one of the two newest swings go first; of these, four points or more when there are, else three, else two (three or more are thicker). A swing is the lowest low or highest high
+of 2 candles on both sides, in the last 130 candles; the newest candle counts too while it is beyond the two before it, and such a line can change as the price moves. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
 <h5>Volume</h5>
 <p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -194,10 +194,10 @@ def five_longer(ticker: str, day) -> tuple:
     return past, notes + more
 
 
-def five_minutes(ticker: str, daily, minutes: int, connect: float) -> tuple:
-    """(the candles of so many minutes, notes); daily: the daily bars, for the official closes and their dividend-adjusted scale (the zones'); connect: the Connect box, for the trend lines."""
+def five_minutes(ticker: str, daily, minutes: int) -> tuple:
+    """(the candles of so many minutes, notes); daily: the daily bars, for the official closes and their dividend-adjusted scale (the zones')."""
     past, notes = (five_longer if minutes >= 240 else five_history)(ticker, datetime.now(quotes.NY).date())
-    return intraday.frame(ticker, past, five_today(ticker), daily, minutes, intraday.us_hours(ticker, tradier_name(ticker)), connect), notes
+    return intraday.frame(ticker, past, five_today(ticker), daily, minutes, intraday.us_hours(ticker, tradier_name(ticker))), notes
 
 
 def five_drawn(five) -> tuple:
@@ -314,7 +314,7 @@ def live(ticker: str):
                     updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}", weekly_averages(data) if tf == "Daily" else None)
                 if seen.get("lv_five") and (intraday.moving() or not intraday.us_hours(ticker, tradier_name(ticker))):
                     try:
-                        five = five_minutes(ticker, data["Daily"], seen["lv_five"][0], seen["lv_connect"])[0]
+                        five = five_minutes(ticker, data["Daily"], seen["lv_five"][0])[0]
                         if not seen.get("lv_trend", True):
                             five.attrs["trends"] = []
                         if five.attrs["base"] < len(five):   # today has candles
@@ -370,8 +370,8 @@ show_sd = row[3].checkbox("Supply / demand", value=True)
 show_txt = row[4].checkbox("Textbook", value=True)
 show_trend = row[5].checkbox("Trends", value=True, key="lv_trend")      # trend lines, on every chart (owner, 2027-01-01); a short name: the row stays one line
 connect_atr = row[7].number_input("Connect", min_value=0.001, max_value=3.0, value=float(wb.SD_CONNECT_ATR), step=0.01, format="%.3f",
-                                  help="Supply / demand: candle tips and bases this close to each other (x ATR) connect into a zone. Trend lines: a tip or base "
-                                       "this close to the line is on it. Weekly charts use 2.5x.")
+                                  help="Supply / demand: candle tips and bases this close to each other (x ATR) connect into a zone. Weekly charts use 2.5x. "
+                                       "Trend lines have their own distance.")
 box_atr = row[8].number_input("Box cap", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05, format="%.2f",
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
@@ -413,7 +413,7 @@ for df in data.values():                               # a day of prices nobody 
     if df.attrs.get("notes"):
         st.caption(" · ".join(df.attrs["notes"]))
 
-st.session_state.update(lv_page_run=True, lv_at=data["Daily"].attrs["at"], lv_on_chart=on_chart(data), lv_five=None, lv_connect=connect_atr)
+st.session_state.update(lv_page_run=True, lv_at=data["Daily"].attrs["at"], lv_on_chart=on_chart(data), lv_five=None)
 with row[11]:
     st.fragment(live, run_every=AUTO_SECONDS if auto else None)(ticker)
 
@@ -444,7 +444,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
             tall = hbox.number_input("Height %", min_value=50, max_value=300, value=100, step=10, key=f"h_five_{ticker}")
             try:
                 with st.spinner(f"Loading {ticker}'s {intraday.KINDS[five_kind]['head']} candles…"):
-                    five, notes = five_minutes(ticker, data[tf], five_kind, connect_atr)
+                    five, notes = five_minutes(ticker, data[tf], five_kind)
                 if notes:
                     st.caption(" · ".join(notes))
                 if not show_trend:
@@ -458,7 +458,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
                 st.warning(f"Could not draw the {intraday.KINDS[five_kind]['head']} chart for {ticker}: {exc}")
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
-    own = dict(trends=[] if not show_trend else intraday.trend_lines(shown, 1, connect_atr * wb.SD_WEEKLY_CONNECT) if tf == "Weekly" else intraday.trend_lines(shown, connect=connect_atr))      # and on the daily chart the previous day's high, low and close (owner, 2027-01-01)
+    own = dict(trends=[] if not show_trend else intraday.trend_lines(shown, 1) if tf == "Weekly" else intraday.trend_lines(shown))      # and on the daily chart the previous day's high, low and close (owner, 2027-01-01)
     if tf == "Daily":
         own.update(prev=intraday.previous_day(data[tf]), weekly_zones=week)
         try:

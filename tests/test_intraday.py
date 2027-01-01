@@ -268,9 +268,8 @@ def test_trend_lines():
 
 
 def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
-    """Owner, 2027-01-01: as supply / demand (0.02 ATR), from any swing, three points first, two only where there are no three."""
-    import zone_tools as wb
-    assert intraday.TREND_CONNECT == wb.SD_CONNECT_ATR
+    """Owner, 2027-01-01: tips and bases within its own 0.030 ATR, from any swing, three points first, two only where there are no three."""
+    assert intraday.TREND_CONNECT == 0.03
     up = _path([(0, 110), (10, 90), (20, 112), (30, 101), (40, 114), (50, 103), (60, 116), (70, 105), (80, 118)], 81)          # the lowest low is off the line of the other three
     line = lambda df, **k: next((t for t in intraday.trend_lines(df, **k) if t["side"] == "up" and t["crossed"] is None), None)
     got = line(up)
@@ -278,18 +277,31 @@ def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
     up.iloc[50, up.columns.get_loc("Low")] -= 0.6                                                                               # a long wick there: its base is on the line
     up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.0, 103.2]
     assert (line(up)["x0"], line(up)["touches"]) == (30, 3)
-    up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.3, 103.4]                                     # neither tip nor base within 0.02 ATR: two points, or a wider distance
+    up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.12, 103.3]                                     # neither tip nor base within 0.03 ATR: two points, or a wider distance
     assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
 
 
+def test_trend_lines_reach_the_newest_swings_and_the_newest_candle():
+    """Owner, 2027-01-01: always with the most recent highs and lows; today's price may be at such a low or high too."""
+    line = lambda df: next((t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None), None)
+    path = [(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (50, 104), (60, 150), (75, 120), (85, 150), (100, 123), (110, 150)]
+    got = line(_path(path, 111))
+    assert got["touches"] == 2 and abs(got["y0"] + got["slope"] * (100 - got["x0"]) - 123) < 1e-9                 # two points, but the newest ones; the older line has three
+    assert line(_path(path[:7], 61))["touches"] == 3              # no newer swings: that older line
+    today = line(_path([(0, 130), (20, 100), (30, 130), (45, 110)], 46))
+    assert today["x0"] == 20 and today["touches"] == 2 and abs(today["slope"] - 0.4) < 1e-9          # the low of the newest candle is the second point
+    later = _path([(0, 130), (20, 100), (30, 130), (45, 110), (47, 104)], 48)
+    assert not [t for t in intraday.trend_lines(later) if t["crossed"] is not None]                  # a line that needed it is not one that was crossed
+
+
 def test_trend_lines_look_for_four_points_then_three_then_two():
-    """Owner, 2027-01-01: a line through four swings goes before a nearer one through three, that before one through two."""
-    lows = {10: 100, 30: 102, 50: 104, 70: 106, 85: 115, 95: 120, 105: 125}
+    """Owner, 2027-01-01: a line through four swings goes before a nearer one through two, one through three too."""
+    lows = {10: 100, 30: 102, 50: 104, 90: 108, 105: 118}
     def best(**moved):
         at = {**lows, **{int(k[1:]): v for k, v in moved.items()}}
-        df = _path(sorted([*at.items(), (0, 130), (20, 130), (40, 130), (60, 130), (78, 130), (90, 132), (100, 136), (112, 145)]), 113)
+        df = _path(sorted([*at.items(), (0, 130), (20, 130), (40, 130), (70, 130), (98, 130), (112, 145)]), 113)
         line = next(t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None)
         return line["x0"], min(line["touches"], 4)
     assert intraday.TREND_POINTS == 4 and best() == (10, 4)
-    assert best(x50=109) == (85, 3)                                # no four any more: the nearest through three
-    assert best(x50=109, x30=108, x95=123)[1] == 2
+    assert best(x50=109) == (10, 3)                                # no four any more
+    assert best(x50=109, x30=108)[1] == 2

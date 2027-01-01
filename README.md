@@ -103,10 +103,11 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
     session before today (New York): ahead of the open and on a day without a session that is the last one, while the intraday chart, still showing that
     day, has the day before it. The hover names the date.
   - **Trend lines** (owner, 2027-01-01; `trend_lines`, the daily and weekly charts too, each from its own candles): at most one rising line under the price through swing lows (blue) and one
-    falling line over it through swing highs (pink). Points as for supply / demand: the tips and bases (body ends) of the swing candles, in any mix, within the
-    **Connect** box's 0.02 ATR (14) of the line, 2.5x that on the weekly chart; lines only, never a box. A line can begin at any swing, not only at the highest or
-    lowest: first those through four swings or more (`TREND_POINTS`), where there are none three, then two (three or more are thicker); of several one that no wick went through, then the nearest to the price. A swing: the lowest /
-    highest of 2 candles on both sides, in the last 130 finished candles; first and last at least 10 candles apart; no finished close beyond the line (a wick may be). The newest candle takes no part in finding them. One a candle closed
+    falling line over it through swing highs (pink). Points: the tips and bases (body ends) of the swing candles, in any mix, within the
+    line's own 0.030 ATR (14) of the chart's candles, weekly too (`TREND_CONNECT`, owner 3:34 PM; apart from supply / demand's Connect box); lines only, never a box. A line can begin at any swing, not only at the highest or
+    lowest. First the lines that reach one of the two newest swings (`TREND_RECENT`), older ones only where there are none; of these first those through four swings or more (`TREND_POINTS`), where there are none three, then two (three or more are thicker); of several one through finished candles only, then one that no wick went through, then the nearest to the price. A swing: the lowest /
+    highest of 2 candles on both sides, in the last 130 finished candles; first and last at least 10 candles apart; no finished close beyond the line (a wick may be). The newest candle is a swing too while its low / high is
+    beyond the two before it, and the few candles before it with fewer than 2 after them, so a line can change while that candle moves (intraday with Auto refresh, daily and weekly with Show charts). One a candle closed
     through blinks and stays for 5 more candles (`TREND_KEEP`), on the weekly chart one more week, beside the next one that stands (daily and weekly: as of Show charts).
     The **Trends** box in the top row (on at first) switches them off on every chart.
   - **Volume bars** and `Rel Vol` in the hover (owner, 2027-01-01): the daily chart's rules below, over the average of the chart's own 20 candles (regular hours
