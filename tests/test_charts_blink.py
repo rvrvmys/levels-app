@@ -250,3 +250,17 @@ def test_previous_day_and_trend_lines_come_before_the_ah_line():
     assert [n.split()[0] for n in names[:3]] == ["PDH", "PDL", "PDC"] and "AH" in names[-1] and fig.layout.shapes[-1].y0 == 115.0          # (_JS moves the last one)
     line = next(t for t in fig.data if t.name == "Trend up")
     assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and line.x[1] == df.index[-1]
+
+
+def test_weekly_zones_on_the_daily_chart():
+    idx = pd.bdate_range("2026-06-01", periods=150)
+    c = pd.Series([100 + i * 0.1 for i in range(150)], index=idx)
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=idx)
+    zone = lambda low, name: dict(low=low, high=low + 2, label=name, full="Weekly: " + name, color="#D32F2F", x0=pd.Timestamp("2025-01-06"))
+    daily = dict(low=110.0, high=112.0, x0=idx[9], color="#D32F2F", label="Supply", side="Supply")
+    fig = charts.build_figure(df, "X Daily", [], [daily], {}, False, ah=dict(price=115.0, at=pd.Timestamp("2026-12-25 18:00", tz="America/New_York"), kind="AH"),
+                              weekly_zones=[zone(110.0, "W.Supply 110.00–112.00"), zone(50.0, "W.Support 50.00–52.00")])
+    near, far = (next(a for a in fig.layout.annotations if a.text.startswith(n)) for n in ("W.Supply", "W.Support"))
+    own = next(a for a in fig.layout.annotations if a.text.startswith("Supply"))
+    assert near.y < 110.0 < own.y and far.text.endswith("\u2193") and far.y > 90                     # under the box, as the daily name is over it; the far one at the edge
+    assert pd.Timestamp(fig.layout.shapes[1].x0) >= idx[0] and fig.layout.shapes[-1].y0 == 115.0 and "AH" in fig.layout.annotations[-1].text

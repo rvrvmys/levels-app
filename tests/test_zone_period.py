@@ -111,7 +111,7 @@ def test_the_intraday_chart_takes_the_nearest_daily_levels():
     assert [(z["low"], z["dash"], z["blink"], z["width"]) for z in few] == [(95, "solid", False, 1.4), (101, "dash", True, 2)]
     # the weekly chart's: one above, one below, of any kind, a broken one never
     week = space["weekly_bands"]([(sr, sd, txt)], 100.0)
-    assert [(z["low"], z["label"].split()[0], z["strong"]) for z in week] == [(103, "W.Supply", True), (95, "W.Demand", True)]
+    assert week[0]["x0"] == pd.Timestamp("2026-12-01") and [(z["low"], z["label"].split()[0], z["strong"]) for z in week] == [(103, "W.Supply", True), (95, "W.Demand", True)]
     assert [z["low"] for z in space["weekly_bands"]([([], sd[:1], []), (sr, sd, txt)], 100.0)] == [125, 95]      # no zone below in 1 year: the 2 years'
     assert [z["low"] for z in space["weekly_bands"]([(sr, sd, txt)], 103.5)] == [103, 95]                          # the price inside a supply zone: that one is the one above
     assert space["weekly_bands"]([([], [], [])], 100.0) == []

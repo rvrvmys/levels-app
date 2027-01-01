@@ -40,13 +40,13 @@ Labels count tips, bases, rejections, supports and visits.</p>
 shows more: 5 minutes 2, 5, 10 days; 15 minutes 5, 10, 20 days; 30 minutes 10, 20 days; 4 hours (two candles a day) 1, 3, 6 months. EMA 9, EMA 21, SMA 50, SMA 200, Supertrend(10, 4) and VWAP (from each day's open, not on 4 hours), all of the chosen candles, with the daily chart's nearest levels: two supply, two demand, one textbook supply, one textbook demand, one support, one resistance, when the prices on screen reach them. The daily chart's levels stand
 right of the candles: a short line or box at the level, light dots back over the newest candles, and its name, <b>D.</b> for daily. Filled tags are <b>D.ST</b>, the daily
 Supertrend (green while the price is above it, red below), and the nearest daily average above and below the price; one off the screen has its tag at
-that edge with an arrow. On the week's last trading day also <b>W.</b>, the weekly chart's: its nearest zone above and below the price (bold) and its
-nearest average above and below (white tags with a colored edge).</p>
+that edge with an arrow. On the week's last trading day also <b>W.</b>, the weekly chart's nearest average above and below (white tags with a colored edge). On that day the daily chart shows
+the weekly chart's nearest zone above and below the price: light dotted boxes with a bold <b>W.</b> name.</p>
 <p><b>ORB H</b> and <b>ORB L</b> (dark cyan): the opening range, high and low of the newest day's first candle of the chosen size, once it is finished. <b>PDH</b>, <b>PDL</b>,
 <b>PDC</b> (brown, dashed; on the daily chart too): the previous day's high, low and close from the daily candles.</p>
-<h5>Trend lines (daily and intraday)</h5>
+<h5>Trend lines (intraday, daily and weekly)</h5>
 <p>Dashed blue: a rising line under the price through two or more swing lows. Dashed pink: a falling line over it through swing highs. A swing is the lowest low or highest high
-of 4 candles on both sides, in the last 130 candles. The nearest line on each side shows, thicker when touched three times or more; one that a finished candle closed through is gone. Click its name over the chart to hide it.</p>
+of 4 candles on both sides, in the last 130 candles. The nearest line on each side shows, thicker when touched three times or more; one the newest candle has closed through blinks, and is gone with the next candle. Click its name over the chart to hide it.</p>
 <h5>Volume</h5>
 <p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -233,7 +233,7 @@ def as_bands(zones: list, sd_zones: list, txt: list, price: float) -> list[dict]
 
 
 def weekly_bands(periods: list, price: float) -> list[dict]:
-    """On the week's last trading day (owner, 2026-12-31): of the weekly chart's standing zones, of any kind, the nearest above the price and
+    """For the daily chart on the week's last trading day (owner, 2027-01-01; was on the intraday chart): of the weekly chart's standing zones, of any kind, the nearest above the price and
     the nearest below, from the 1 year it opens with, from its longer periods when that has none on a side. One the price is in counts to
     the side it is for: supply and resistance above, demand and support below."""
     def side(z):
@@ -245,7 +245,8 @@ def weekly_bands(periods: list, price: float) -> list[dict]:
         for kinds in periods:
             near = [z for zones in kinds for z in zones if not zone_gone(z) and side(z) == where]
             if near:
-                out.append(as_band(min(near, key=lambda z: max(z["low"] - price, price - z["high"], 0.0)), weekly=True))
+                z = min(near, key=lambda z: max(z["low"] - price, price - z["high"], 0.0))
+                out.append(dict(as_band(z, weekly=True), x0=z["x0"]))
                 break
     return out
 
@@ -354,7 +355,9 @@ connect_atr = row[6].number_input("Connect", min_value=0.001, max_value=3.0, val
 box_atr = row[7].number_input("Box cap", min_value=0.05, max_value=3.0, value=float(wb.SD_BOX_ATR), step=0.05, format="%.2f",
                               help="Supply / demand: lines (thin zones) within 0.1 ATR of each other, and boxes within 0.05 ATR, join "
                                    "into one box no taller than this (x ATR).")      # this session only (owner, 2026-12-18)
-five_kind = row[5].selectbox("Intraday chart", [0, *intraday.KINDS], label_visibility="collapsed", key="lv_kind",
+if st.session_state.get("lv_ticker") != ticker:
+    st.session_state.update(lv_ticker=ticker, lv_kind=15)
+five_kind = row[5].selectbox("Intraday chart", [0, *intraday.KINDS], label_visibility="collapsed", key="lv_kind",    # 15 minutes at start-up and for a new ticker (owner, 2027-01-01)
                              format_func=lambda m: intraday.KINDS[m]["head"] if m else "Intraday off")     # the chart over the daily one (owner, 2026-12-31: a dropdown)
 auto = row[8].checkbox("Auto refresh", value=False, help="Every 30 seconds, 3 AM to 7 PM Central on trading days: a new quote for the newest "
                        "candle, its averages and the AH / Pre line. Your zoom stays. Zones change only with Show charts. Last fetch: Central time.")   # owner, 2026-12-31
@@ -407,6 +410,13 @@ for tf, cfg in lv.TIMEFRAMES.items():
     except Exception as exc:                   # a new listing with too little history, say
         st.warning(f"Could not build the {tf.lower()} chart for {ticker}: {type(exc).__name__}: {exc}")
         continue
+    week = []                                  # the weekly chart's nearest zone above and below, on the daily chart on the week's last trading day (owner, 2027-01-01)
+    if tf == "Daily" and intraday.week_over():
+        try:
+            made["Weekly"] = compute(data["Weekly"], lv.TIMEFRAMES["Weekly"], connect_atr, box_atr, (show_sr, show_sd, show_txt))
+            week = weekly_bands(made["Weekly"][1], float(shown["Close"].iloc[-1]))
+        except Exception:                      # too little history for a weekly chart: it says so itself below
+            pass
     if tf == "Daily" and five_kind:
         with five_box:
             head, hbox, _ = st.container(key="head_five").columns(3, vertical_alignment="center")
@@ -419,13 +429,8 @@ for tf, cfg in lv.TIMEFRAMES.items():
                     st.caption(" · ".join(notes))
                 price = float(five["Close"].iloc[-1])
                 bands, marks = as_bands(*periods[0], price), daily_marks(shown, smas)
-                if intraday.week_over():
-                    try:
-                        made["Weekly"] = compute(data["Weekly"], lv.TIMEFRAMES["Weekly"], connect_atr, box_atr, (show_sr, show_sd, show_txt))
-                        bands += weekly_bands(made["Weekly"][1], price)
-                        marks += near_averages(made["Weekly"][0], made["Weekly"][2], weekly=True)
-                    except Exception:          # too little history for a weekly chart: it says so itself below
-                        pass
+                if "Weekly" in made:           # the week's last trading day: the weekly averages too
+                    marks += near_averages(made["Weekly"][0], made["Weekly"][2], weekly=True)
                 st.html(intraday.chart_div(five, ticker, bands, int(560 * tall / 100), ".lvsub-five", marks=marks)
                         + f"<!-- {st.session_state.get('lv_presses', 0)} -->", unsafe_allow_javascript=True)
                 st.session_state["lv_five"] = five_drawn(five)
@@ -433,8 +438,9 @@ for tf, cfg in lv.TIMEFRAMES.items():
                 st.warning(f"Could not draw the {intraday.KINDS[five_kind]['head']} chart for {ticker}: {exc}")
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
-    # the daily chart's own: the previous day's high, low and close, and trend lines (owner, 2027-01-01)
-    own = dict(prev=intraday.previous_day(data[tf]), trends=intraday.trend_lines(shown)) if tf == "Daily" else {}
+    own = dict(trends=intraday.trend_lines(shown))                     # and on the daily chart the previous day's high, low and close (owner, 2027-01-01)
+    if tf == "Daily":
+        own.update(prev=intraday.previous_day(data[tf]), weekly_zones=week)
     args = (shown, f"{ticker} {tf} – " + (", ".join(n for n, on in (("support / resistance zones", show_sr),
             ("supply / demand zones", show_sd), ("textbook zones", show_txt)) if on) or "no zones"),
             zones, sd_zones, smas, tf == "Weekly", height)

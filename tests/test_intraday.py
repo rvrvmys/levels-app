@@ -265,5 +265,5 @@ def test_trend_lines():
     other = next(t for t in intraday.trend_lines(down) if t["side"] == "down")
     assert other["y0"] == 200 and abs(other["slope"] + 0.1) < 1e-9 and other["touches"] == 3
     broken = pd.concat([up, _path([(0, 104), (1, 104)], 2)])                                                                # closed under 105: gone once the candle is finished
-    assert any(t["side"] == "up" for t in intraday.trend_lines(broken.iloc[:-1])) and not any(t["side"] == "up" for t in intraday.trend_lines(broken))
+    assert [t["broken"] for t in intraday.trend_lines(broken.iloc[:-1]) if t["side"] == "up"] == [True] and not line["broken"] and not any(t["side"] == "up" for t in intraday.trend_lines(broken))
     assert intraday.trend_lines(up.iloc[:15]) == []
