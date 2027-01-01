@@ -280,3 +280,16 @@ def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
     assert (line(up)["x0"], line(up)["touches"]) == (30, 3)
     up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.3, 103.4]                                     # neither tip nor base within 0.02 ATR: two points, or a wider distance
     assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
+
+
+def test_trend_lines_look_for_four_points_then_three_then_two():
+    """Owner, 2027-01-01: a line through four swings goes before a nearer one through three, that before one through two."""
+    lows = {10: 100, 30: 102, 50: 104, 70: 106, 85: 115, 95: 120, 105: 125}
+    def best(**moved):
+        at = {**lows, **{int(k[1:]): v for k, v in moved.items()}}
+        df = _path(sorted([*at.items(), (0, 130), (20, 130), (40, 130), (60, 130), (78, 130), (90, 132), (100, 136), (112, 145)]), 113)
+        line = next(t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None)
+        return line["x0"], min(line["touches"], 4)
+    assert intraday.TREND_POINTS == 4 and best() == (10, 4)
+    assert best(x50=109) == (85, 3)                                # no four any more: the nearest through three
+    assert best(x50=109, x30=108, x95=123)[1] == 2

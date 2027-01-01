@@ -48,7 +48,7 @@ that edge with an arrow. Nothing weekly is on it.</p>
 nearest zone above and nearest below. Both only within 2 daily ATR of the price.</p>
 <h5>Trend lines (intraday, daily and weekly)</h5>
 <p>Dashed blue: a rising line under the price through swing lows. Dashed pink: a falling line over it through swing highs. The line joins the tips and bases (body ends) of
-swing candles within the <i>Connect</i> distance (x ATR), from any swing on: three or more (thicker) when there are, else two. A swing is the lowest low or highest high
+swing candles within the <i>Connect</i> distance (x ATR), from any swing on: four or more when there are, else three, else two (three or more are thicker). A swing is the lowest low or highest high
 of 2 candles on both sides, in the last 130 candles. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
 <h5>Volume</h5>
 <p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
