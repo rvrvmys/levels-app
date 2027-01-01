@@ -70,6 +70,7 @@ st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-si
             "header[data-testid='stHeader'] button, header[data-testid='stHeader'] a, header[data-testid='stHeader'] button * {pointer-events: auto !important} "   # the menu still works
             "[class*='st-key-toprow'] [data-testid='stColumn'], [class*='st-key-head_'] [data-testid='stColumn'] {flex: 0 0 auto !important; width: auto !important; min-width: 0} "
             "[class*='st-key-toprow'] [data-testid='stHorizontalBlock'], [class*='st-key-head_'] [data-testid='stHorizontalBlock'] {flex-wrap: wrap; gap: 0.6rem 1.2rem} [class*='st-key-toprow'] [data-testid='stHorizontalBlock'] {column-gap: 0.25rem} [class*='st-key-toprow'] {width: calc(100%% + 4rem) !important; max-width: none !important; margin-right: -4rem} "
+            "[class*='st-key-toprow'] [data-testid='stColumn']:nth-child(11) {width: 0 !important; overflow: hidden} "   # the script's column (KEYS_JS): no room, so that Last fetch stays on the line
             ".lvtime {font-size: 0.875rem; white-space: nowrap; line-height: 30px} "
             "[class*='st-key-toprow'] div[data-testid='stSelectbox'] {width: 108px} [class*='st-key-toprow'] div[data-testid='stSelectbox'] div[role='group'] {height: 30px; min-height: 30px} "
             "[class*='st-key-toprow'] div[data-testid='stSelectbox'] input {font-size: 0.875rem; padding: 0 0 0 8px; cursor: pointer} [class*='st-key-toprow'] div[data-testid='stSelectbox'] button {padding: 0 4px; min-width: 0} "
