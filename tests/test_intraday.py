@@ -281,8 +281,8 @@ def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
     assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
 
 
-def test_trend_lines_points_first_then_the_newest_swings():
-    """Owner, 2027-01-01: four, three, two points, in that order; of as many the most recent ones; the newest price only as a further point, never one of two."""
+def test_trend_lines_any_three_before_two_and_the_newest_price():
+    """Owner, 2027-01-01: any three before any two, of two-point lines the most recent; the newest price only as a further point, never one of two."""
     line = lambda df: next((t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None), None)
     path = [(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (50, 104), (60, 150), (75, 120), (85, 150), (100, 123), (110, 150)]
     assert (line(_path(path, 111))["x0"], line(_path(path, 111))["touches"]) == (10, 3)                # three points go before two newer ones
@@ -294,14 +294,14 @@ def test_trend_lines_points_first_then_the_newest_swings():
     assert (fits["x0"], fits["touches"]) == (10, 3) and abs(fits["slope"] - 0.1) < 1e-9                    # today's low at a line through two others: its third point
 
 
-def test_trend_lines_look_for_four_points_then_three_then_two():
-    """Owner, 2027-01-01: a line through four swings goes before a nearer one through two, one through three too."""
-    lows = {10: 100, 30: 102, 50: 104, 90: 108, 105: 118}
+def test_trend_lines_a_recent_three_goes_before_an_older_four():
+    """Owner, 2027-01-01: recent 4, recent 3, older 4, older 3, then recent 2."""
     def best(**moved):
-        at = {**lows, **{int(k[1:]): v for k, v in moved.items()}}
-        df = _path(sorted([*at.items(), (0, 130), (20, 130), (40, 130), (70, 130), (98, 130), (112, 145)]), 113)
-        line = next(t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None)
+        at = {10: 100, 25: 101.5, 40: 103, 55: 104.5, 75: 112, 90: 116, 105: 120, **{int(k[1:]): v for k, v in moved.items()}}
+        tops = {0: 140, 17: 140, 32: 140, 47: 140, 65: 140, 82: 140, 97: 140, 112: 150}
+        line = next(t for t in intraday.trend_lines(_path(sorted({**at, **tops}.items()), 113)) if t["side"] == "up" and t["crossed"] is None)
         return line["x0"], min(line["touches"], 4)
-    assert intraday.TREND_POINTS == 4 and best() == (10, 4)
-    assert best(x50=109) == (10, 3)                                # no four any more
-    assert best(x50=109, x30=108)[1] == 2
+    assert intraday.TREND_POINTS == 4 and best() == (75, 3)        # the recent three, not the older four
+    assert best(x90=119) == (10, 4)                                # no recent three: the older four, not a recent two
+    assert best(x90=119, x40=106) == (10, 3)                       # the older three
+    assert best(x90=119, x40=106, x25=104)[1] == 2

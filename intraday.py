@@ -41,7 +41,7 @@ VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1      # candle itself the last
 VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and the gap over it, added to the chart's height
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
 TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_CONNECT = 130, 2, 10, 0.03      # trend_lines: how far back, a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (its own, not supply / demand's)
-TREND_RECENT = 2                               # of lines with as many points, those that reach one of the so many newest swings go first (owner, 2027-01-01)
+TREND_RECENT = 2                               # lines that reach one of the so many newest swings go first, a three before an older four, but never a two before a three (owner, 2027-01-01)
 TREND_POINTS = 4                               # so many points on a line are looked for first, then one less, down to two (owner, 2027-01-01)
 TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
 TREND_COLORS = {"up": "#1565C0", "down": "#D81B60"}      # rising: blue, falling: pink
@@ -326,8 +326,8 @@ def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
     """At most one rising line under the price through swing lows, and one falling line over it through swing highs. A swing is the lowest low / highest high of
     TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; near the right end as many as there are, so that the newest highs and lows are in.
     A line is made by two swings with TREND_SIDE finished candles after them; a newer one, the newest candle too, counts as a point when it fits such a line, but never makes one. The line joins the tips and bases (body ends)
-    of swing candles, in any mix, from any swing on, not only the highest or lowest. Owner, 2027-01-01: first the lines through TREND_POINTS (four)
-    or more within near of it, where there are none three, then two; of as many points those that reach one of the TREND_RECENT newest swings. First and last
+    of swing candles, in any mix, from any swing on, not only the highest or lowest. Owner, 2027-01-01: any line through three or more
+    (within near of it) before any through two; of these first those that reach one of the TREND_RECENT newest swings (a recent three before an older four), then TREND_POINTS (four) or more before three. First and last
     TREND_SPAN candles apart at least; from the first on no finished candle closed beyond it. Of several, one that no wick went through either, then the nearest to the price."""
     skip = max(0, len(df) - 1 - TREND_BARS)
     df, out = df.iloc[skip:], []
@@ -351,7 +351,7 @@ def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
                     at = start + slope * (on - i)
                     on = on[(np.abs(tips[on] - at) <= near) | (np.abs(bases[on] - at) <= near)]
                     clean = not (tips[i:n] < line - near).any()
-                    rank = (min(len(on), TREND_POINTS), bool(on[-1] >= recent), clean, line[-1], len(on))            # the highest under the price is the nearest
+                    rank = (len(on) > 2, bool(on[-1] >= recent), min(len(on), TREND_POINTS), clean, line[-1], len(on))            # the highest under the price is the nearest
                     if best is None or rank > best[0]:
                         best = (rank, dict(side=side, x0=int(i) + skip, y0=round(float(sign * start), 4), slope=float(sign * slope), touches=len(on)))
         if best:
