@@ -40,7 +40,7 @@ VOL_BARS, VOL_MIN = 20, 1.0                    # volume bars under the candles, 
 VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1      # candle itself the last of them; a reversal wick flips the color, a Doji has no bar (owner, 2027-01-01)
 VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and the gap over it, added to the chart's height
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
-TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_CONNECT = 130, 2, 10, 0.03      # trend_lines: how far back, a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (its own, not supply / demand's)
+TREND_SIDE, TREND_SPAN, TREND_CONNECT = 2, 10, 0.03      # trend_lines: a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (its own, not supply / demand's)
 TREND_RECENT = 2                               # lines that reach one of the so many newest swings go first, a three before an older four, but never a two before a three (owner, 2027-01-01)
 TREND_POINTS = 4                               # so many points on a line are looked for first, then one less, down to two (owner, 2027-01-01)
 TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
@@ -298,10 +298,10 @@ def previous_day(daily: pd.DataFrame, before: date | None = None) -> dict | None
     return dict(day=pd.Timestamp(done.index[-1]).date(), **{k.lower(): float(row[k]) for k in ("High", "Low", "Close")})
 
 
-def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND_CONNECT) -> list[dict]:
+def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND_CONNECT, first: int = 0) -> list[dict]:
     """The chart's trend lines (owner, 2027-01-01): the best rising one under the price and the best falling one over it, as they stand now (_best_lines), and every
     one a candle closed through up to keep candles ago. connect: how near to the line a candle's tip or base must be to count, in ATR (14) of the finished candles; its
-    own setting, not the supply / demand Connect box (owner, 2027-01-01). Dicts: side, x0 (candle number), y0, slope (per candle), touches, crossed: how many candles ago
+    own setting, not the supply / demand Connect box (owner, 2027-01-01). first: the first candle on screen, lines come from it on (owner, 2027-01-01: found again for each period a double click shows). Dicts: side, x0 (candle number), y0, slope (per candle), touches, crossed: how many candles ago
     the close went through it (0: the newest candle, None: it stands)."""
     done, out = df.iloc[:-1], []
     before = done["Close"].shift()
@@ -309,7 +309,7 @@ def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND
     if not near > 0:
         return out
     for ago in range(min(keep, len(df) - 1) + 1):                  # what the chart showed then, when that candle was the newest
-        for line in _best_lines(df.iloc[:len(df) - ago], near):
+        for line in _best_lines(df.iloc[:len(df) - ago], near, first):
             last = len(df) - 1 - ago
             at, close = line["y0"] + line["slope"] * (last - line["x0"]), float(df["Close"].iloc[last])
             through = close < at - near if line["side"] == "up" else close > at + near
@@ -322,14 +322,13 @@ def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND
     return [line for line in out if line["crossed"] is None or earlier[line["side"], line["x0"]] is line]
 
 
-def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
+def _best_lines(df: pd.DataFrame, near: float, skip: int = 0) -> list[dict]:
     """At most one rising line under the price through swing lows, and one falling line over it through swing highs. A swing is the lowest low / highest high of
-    TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; near the right end as many as there are, so that the newest highs and lows are in.
+    TREND_SIDE candles on both sides, from candle number skip on; near the right end as many as there are, so that the newest highs and lows are in.
     A line is made by two swings with TREND_SIDE finished candles after them; a newer one, the newest candle too, counts as a point when it fits such a line, but never makes one. The line joins the tips and bases (body ends)
     of swing candles, in any mix, from any swing on, not only the highest or lowest. Owner, 2027-01-01: any line through three or more
     (within near of it) before any through two; of these first those that reach one of the TREND_RECENT newest swings (a recent three before an older four), then TREND_POINTS (four) or more before three. First and last
     TREND_SPAN candles apart at least; from the first on no finished candle closed beyond it. Of several, one that no wick went through either, then the nearest to the price."""
-    skip = max(0, len(df) - 1 - TREND_BARS)
     df, out = df.iloc[skip:], []
     n = len(df) - 1                                                 # the finished candles; n is the newest one's number
     if n < 2 * TREND_SIDE + TREND_SPAN:
@@ -341,19 +340,22 @@ def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
         made = swings[swings < n - TREND_SIDE]
         recent, best = made[-TREND_RECENT:].min(initial=n + 1), None
         for i in made:
-            for j in made[made >= i + TREND_SPAN]:
-                for start, end in ((u, v) for u in {tips[i], bases[i]} for v in {tips[j], bases[j]}):
-                    slope = (end - start) / (j - i)
-                    line = start + slope * (np.arange(i, n) - i)
-                    if slope <= 0 or (closes[i:] < line - near).any():
-                        continue
-                    on = swings[swings >= i]
-                    at = start + slope * (on - i)
-                    on = on[(np.abs(tips[on] - at) <= near) | (np.abs(bases[on] - at) <= near)]
-                    clean = not (tips[i:n] < line - near).any()
-                    rank = (len(on) > 2, bool(on[-1] >= recent), min(len(on), TREND_POINTS), clean, line[-1], len(on))            # the highest under the price is the nearest
-                    if best is None or rank > best[0]:
-                        best = (rank, dict(side=side, x0=int(i) + skip, y0=round(float(sign * start), 4), slope=float(sign * slope), touches=len(on)))
+            later = np.arange(1, n - i)
+            for start in {tips[i], bases[i]}:
+                steepest = ((closes[i + 1:] + near - start) / later).min()          # steeper, and a finished candle closed beyond the line
+                unbroken = ((tips[i + 1:n] + near - start) / later).min()           # steeper, and a wick went through it
+                on = swings[swings >= i]
+                for j in made[made >= i + TREND_SPAN]:
+                    for end in {tips[j], bases[j]}:
+                        slope = (end - start) / (j - i)
+                        if not 0 < slope <= steepest:
+                            continue
+                        at = start + slope * (on - i)
+                        hit = on[(np.abs(tips[on] - at) <= near) | (np.abs(bases[on] - at) <= near)]
+                        # the highest under the price is the nearest
+                        rank = (len(hit) > 2, bool(hit[-1] >= recent), min(len(hit), TREND_POINTS), bool(slope <= unbroken and tips[i] >= start - near), start + slope * (n - 1 - i), len(hit))
+                        if best is None or rank > best[0]:
+                            best = (rank, dict(side=side, x0=int(i) + skip, y0=round(float(sign * start), 4), slope=float(sign * slope), touches=len(hit)))
         if best:
             out.append(best[1])
     return out
@@ -377,7 +379,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
-    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines (connect: theirs). VolAvg: the average volume of 20 candles, none
+    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines of each view a double click shows (connect: theirs). VolAvg: the average volume of 20 candles, none
     for an index or a coin (as VWAP)."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
@@ -403,7 +405,9 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     before = {d: official.get(p, float(last[p])) for p, d in zip(order, order[1:])}
     df["Before"] = days.map(before).astype(float)
     df = df[days.isin(order[-show[-1]:])]
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": trend_lines(df, connect=connect), "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
+    begins = [i for i, d in enumerate(df.index.date) if i == 0 or d != df.index[i - 1].date()]
+    views = [begins[-k] for k in show if k < len(begins)] + [0]          # the first candle of each, as steps() in _JS
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": [trend_lines(df, connect=connect, first=i) for i in views], "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
     return df
 
 
@@ -488,7 +492,7 @@ def chart_div(df: pd.DataFrame, name: str, zones: list[dict], height: int = 560,
 STRIP = 60                                      # pixels right of the candles for the short lines of the daily levels (owner, 2026-12-31)
 _JS = r"""
   var gd = document.getElementById(%(id)s), S = %(series)s, BASE = %(base)s, FIRST = %(first)s, KEY = %(key)s, ZONES = %(zones)s, MARKS = %(marks)s, TRENDS = %(trends)s, TCOLORS = %(trendcolors)s;
-  var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, busy = false, ROOM = %(room)s, PLOT = %(total)s - 120;      // ROOM: the volume pane with its gap, in pixels
+  var DAYS = %(days)s, NAMES = %(names)s, MIN = %(minutes)s, COLORS = %(colors)s, PAD = 3, VIEW = 0, busy = false, ROOM = %(room)s, PLOT = %(total)s - 120;      // ROOM: the volume pane with its gap, in pixels
   if (!gd) return;
   var STRIP = gd.clientWidth && gd.clientWidth < 700 ? 16 : %(strip)s, LEAD = 12, RIGHT = %(right)s - %(strip)s + STRIP, REACH = STRIP < 60 ? 40 : 120;      // a phone: more room for the candles
   function N(){ return S.c.length; }
@@ -589,7 +593,7 @@ _JS = r"""
       }
       if (ly.some(function(v){ return v !== null; })) out.push({type: "scatter", mode: "lines", name: k, x: lx, y: ly, connectgaps: false, line: {color: COLORS[k], width: 1.6}, hoverinfo: "skip"});
     });
-    TRENDS.forEach(function(t){ var n = parseInt(TCOLORS[t.side].slice(1), 16), tc = t.crossed !== null ? "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)" : TCOLORS[t.side];      // (the page blinks that opacity)
+    (TRENDS[Math.min(VIEW, TRENDS.length - 1)] || []).forEach(function(t){ var n = parseInt(TCOLORS[t.side].slice(1), 16), tc = t.crossed !== null ? "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)" : TCOLORS[t.side];      // (the page blinks that opacity)
       // on to the right edge; thicker with three touches
       out.push({type: "scatter", mode: "lines", name: "Trend " + t.side + (t.crossed !== null ? " crossed" : ""), showlegend: t.crossed === null, x: [t.x0, end()], y: [t.y0, t.y0 + t.slope * (end() - t.x0)], line: {color: tc, width: t.touches > 2 ? 2.6 : 1.6, dash: "8px,3px"}, hoverinfo: "skip"});
     });
@@ -606,7 +610,16 @@ _JS = r"""
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;
   }
   function view(a, b, y){ heading(a, b); return Object.assign({"xaxis.range": [a, b], "yaxis.range": y, "annotations": labels(y), "shapes": shapes(a, b)}, ROOM ? {"yaxis2.range": volY(a, b)} : {}, ticks(a, b)); }
-  function show(a, b, y){ busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
+  // everything again, with the trend lines of the view
+  function redraw(a, b, y){
+    var v = view(a, b, y), lay = Object.assign({}, gd.layout, {annotations: v.annotations, shapes: v.shapes, xaxis: Object.assign({}, gd.layout.xaxis, {range: [a, b], autorange: false, tickvals: v["xaxis.tickvals"], ticktext: v["xaxis.ticktext"]}),
+      yaxis: Object.assign({}, gd.layout.yaxis, {range: y, autorange: false}), yaxis2: Object.assign({}, gd.layout.yaxis2, {range: volY(a, b)})});
+    busy = true; var done = function(){ busy = false; }; return Plotly.react(gd, traces(), lay).then(done, done);
+  }
+  function show(a, b, y){
+    var k = steps().findIndex(function(s){ return near(a, s[0]) && near(b, end()); });
+    if (k >= 0 && k !== VIEW) { VIEW = k; return redraw(a, b, y); }          // another period: its own trend lines (owner, 2027-01-01); a dragged view keeps the last period's
+    busy = true; var done = function(){ busy = false; }; return Plotly.relayout(gd, view(a, b, y)).then(done, done); }
 
   var a0 = steps()[0][0], y0 = fitY(a0, end()), t0 = ticks(a0, end());
   var layout = {title: {text: KEY + (ZONES.length ? " \u2013 daily zones, Central time" : " \u2013 Central time"), x: 0.01, y: 0.98, yanchor: "top", font: {size: 15}}, height: %(total)s, margin: {l: 60, r: RIGHT, t: 80, b: 40},
@@ -648,11 +661,7 @@ _JS = r"""
     if (step >= 0) x = [steps()[step][0], end()];                   // the same period, with the new candle
     else if (x[1] >= before - 1) { x[0] += N() - before; x[1] += N() - before; }      // zoomed in at the right end: moves along
     if (fitted) y = fitY(x[0], x[1]);
-    var lay = Object.assign({}, gd.layout, {annotations: labels(y), xaxis: Object.assign({}, gd.layout.xaxis, {range: x}), yaxis: Object.assign({}, gd.layout.yaxis, {range: y}), yaxis2: Object.assign({}, gd.layout.yaxis2, {range: volY(x[0], x[1])})}), t = ticks(x[0], x[1]);
-    lay.shapes = shapes(x[0], x[1]);                                          // (a mark may have moved or changed its color)
-    lay.xaxis.tickvals = t["xaxis.tickvals"]; lay.xaxis.ticktext = t["xaxis.ticktext"];
-    busy = true; var done = function(){ busy = false; };
-    Plotly.react(gd, traces(), lay).then(done, done); heading(x[0], x[1]);
+    redraw(x[0], x[1], y);                                          // (a mark may have moved or changed its color)
     return true;
   };
 

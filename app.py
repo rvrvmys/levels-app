@@ -49,7 +49,7 @@ nearest zone above and nearest below. Both only within 2 daily ATR of the price.
 <h5>Trend lines (intraday, daily and weekly)</h5>
 <p>Dashed blue: a rising line under the price through swing lows. Dashed pink: a falling line over it through swing highs. The line joins the tips and bases (body ends) of
 swing candles within 0.030 ATR (its own setting, not the <i>Connect</i> box), from any swing on. Three points or more go before two (and are thicker). Of these, one that reaches one of the two newest swings goes first, even with three points against an older one's four; then four before three. A swing is the lowest low or highest high
-of 2 candles on both sides, in the last 130 candles; newer ones, the newest candle too, count as a point when they fit a line through two others, but never make one. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
+of 2 candles on both sides, among the candles of the period shown (a double click to a longer one finds the lines and the daily and weekly zones again); newer ones, the newest candle too, count as a point when they fit a line through two others, but never make one. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
 <h5>Volume</h5>
 <p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>
@@ -156,6 +156,12 @@ def compute(raw, cfg: dict, connect_atr: float = wb.SD_CONNECT_ATR, box_atr: flo
                 z["label"] += f" - from before the last {'2 years' if weekly else '12 months'}"
     shown, smas = averages(raw, shown, cfg)
     return shown, periods, smas
+
+
+def period_trends(shown, weekly: bool) -> list[list[dict]]:
+    """The trend lines of each period a double click shows, from that period's candles (owner, 2027-01-01)."""
+    starts = [start for start, _ in charts.zoom_steps(shown.index, [shown.index[0], shown.index[-1]], weekly)]
+    return [intraday.trend_lines(shown, 1 if weekly else intraday.TREND_KEEP, first=int((shown.index <= start).sum()) if start > shown.index[0] else 0) for start in starts]
 
 
 def averages(raw, shown, cfg: dict):
@@ -458,7 +464,7 @@ for tf, cfg in lv.TIMEFRAMES.items():
                 st.warning(f"Could not draw the {intraday.KINDS[five_kind]['head']} chart for {ticker}: {exc}")
     height = int(784 * wb.height_factor(shown) * pct / 100)            # 784 = 80% of 980 (owner, 2026-12-21; was 820, 980): price pane plus the volume bars under it (owner, 2026-12-20); a big mover's chart is taller so the supply / demand and support / resistance zones do not pile up
     zones, sd_zones, txt = periods[0]                                  # the chart opens with these; a double click draws the next period's
-    own = dict(trends=[] if not show_trend else intraday.trend_lines(shown, 1) if tf == "Weekly" else intraday.trend_lines(shown))      # and on the daily chart the previous day's high, low and close (owner, 2027-01-01)
+    own = dict(trends=period_trends(shown, tf == "Weekly") if show_trend else [])      # and on the daily chart the previous day's high, low and close (owner, 2027-01-01)
     if tf == "Daily":
         own.update(prev=intraday.previous_day(data[tf]), weekly_zones=week)
         try:

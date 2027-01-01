@@ -302,7 +302,7 @@ def ah_text(ah: dict) -> str:
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, ah: dict | None = None,
-                 more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> go.Figure:
+                 more: list[tuple] | None = None, prev: dict | None = None, trends: list[list] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
     sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label.
     txt_zones: textbook zones (zone_tools.txtbook_zones): dotted blue (demand) / orange (supply) boxes.
@@ -330,10 +330,12 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             y = df["ST"].where(df["STtrend"] == side)
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
                                      line=dict(color=col, width=1.6), hoverinfo="skip"))
-    for t in trends or []:                    # intraday.trend_lines, to the newest candle; thicker with three touches (owner, 2027-01-01)
+    lines = []                                # (trace number, period) of each, for _JS
+    for k, t in [(k, t) for k, found in enumerate(trends or []) for t in found]:      # trends: intraday.trend_lines of each period, like more; to the newest candle; thicker with three touches (owner, 2027-01-01)
         at, crossed = [t["x0"], len(x) - 1], t["crossed"] is not None
         name, side = f"Trend {t['side']}{' crossed' if crossed else ''}", TREND_COLORS[t["side"]]
-        fig.add_trace(go.Scatter(x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", showlegend=not crossed,
+        lines.append((len(fig.data), k))
+        fig.add_trace(go.Scatter(visible=k == 0, x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", showlegend=not crossed,
                                  line=dict(color=_blink(side) if crossed else side, width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")))
     pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
@@ -371,7 +373,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly), drawn=drawn)   # for chart_html's double tap
+    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly), drawn=drawn, lines=lines)   # for chart_html's double tap
     return fig
 
 
@@ -418,7 +420,7 @@ def period_names(x, steps: list, weekly: bool) -> list[str]:
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s, ZONES = %(drawn)s, SHOWN = 0;
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s, ZONES = %(drawn)s, SHOWN = 0, LINES = %(lines)s, OFF = {};
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -464,6 +466,13 @@ _JS = r"""
     var pad = (hi - lo || hi * 0.02) * 0.05; return [lo - pad, hi + pad];
   }
   function zonesOf(k){ SHOWN = Math.min(k, ZONES.length - 1); return {"shapes": ZONES[SHOWN].shapes, "annotations": ZONES[SHOWN].annotations}; }
+  // another period: its zones and its trend lines (owner, 2027-01-01); a line switched off in the legend stays off
+  function swap(k, more){
+    LINES.forEach(function(l){ var t = gd._fullData[l[0]]; if (l[1] === SHOWN) OFF[t.name] = t.visible === "legendonly"; });
+    var upd = Object.assign(zonesOf(k), more);
+    if (!LINES.length) return Plotly.relayout(gd, upd);
+    return Plotly.update(gd, {visible: LINES.map(function(l){ return l[1] === SHOWN ? (OFF[gd._fullData[l[0]].name] ? "legendonly" : true) : false; })}, upd, LINES.map(function(l){ return l[0]; })).then(heading);
+  }
   function near(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; }
   // the page's heading says the period on screen (owner, 2026-12-23): "Daily (6 months)"; dragged or zoomed: its first and last day
   function heading(){
@@ -473,7 +482,7 @@ _JS = r"""
       var a = ts(cur[0]), b = ts(cur[1]), seen = T.filter(function(t){ return t >= a && t <= b; }); if (!seen.length) return;
       var day = function(t){ var d = new Date(t); return d.toLocaleString("en-US", {month: "short", timeZone: "UTC"}) + " " + d.getUTCDate() + " '" + String(d.getUTCFullYear()).slice(2); };
       name = day(seen[0]) + " to " + day(seen[seen.length - 1]) + (HEAD === "Daily" ? ", supply / demand zones " : ", zones ") + (NAMES[SHOWN].indexOf("since") ? "from " : "") + NAMES[SHOWN];   // dragged: the last period's zones stay
-    } else if (Math.min(i, ZONES.length - 1) !== SHOWN) Plotly.relayout(gd, zonesOf(i));       // all candles by the toolbar, say
+    } else if (Math.min(i, ZONES.length - 1) !== SHOWN) swap(i, {});       // all candles by the toolbar, say
     var text = HEAD + " (" + name + ")", node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else el.textContent = text;     // the text only: the element is Streamlit's
   }
@@ -485,8 +494,8 @@ _JS = r"""
       var y = yOf(i), tol = (y[1] - y[0]) * 0.03;                  // a price axis stretched by hand is another view too
       return near(cur[0], r[0]) && near(cur[1], r[1]) && Math.abs(yr[0] - y[0]) < tol && Math.abs(yr[1] - y[1]) < tol; }) : -1;
     var k = (at + 1) %% XS.length, r = XS[k];
-    var upd = Object.assign(paneHeight(LP0), zonesOf(k), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
-    busy = true; Plotly.relayout(gd, upd).then(done, done);
+    var upd = Object.assign(paneHeight(LP0), {"xaxis.range": r.slice(), "yaxis.range": yOf(k)});
+    busy = true; swap(k, upd).then(done, done);
   });
   // The chart's own height follows a y zoom-out: the price pane shrinks (volume pane and gap keep their pixels) and the
   // frame on the page with it; double tap / all candles brings the full height back.
@@ -604,7 +613,7 @@ def live_script(updates: dict) -> str:
 
 def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                weekly: bool, height: int = 820, inline_js: bool = False, txt_zones: list[dict] | None = None,
-               ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
+               ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[list] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
     fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones, ah, more, prev, trends, weekly_zones, weekly_averages)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
@@ -617,13 +626,13 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"),
-                    ah=json.dumps(ah["price"] if ah else None), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder).replace("<", "\\u003c"))   # a tag in it (the AH label's <b>) and st.html drops the whole script: no chart
+                    ah=json.dumps(ah["price"] if ah else None), lines=json.dumps(rg["lines"]), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder).replace("<", "\\u003c"))   # a tag in it (the AH label's <b>) and st.html drops the whole script: no chart
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 
 def chart_div(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
               weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, lib_url: str | None = None,
-              ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
+              ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[list] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
     """The chart as a piece of the page itself, no frame (owner, 2026-12-21: no scroll bar inside the chart, the page
     redraws): for st.html(..., unsafe_allow_javascript=True). plotly.js loads once from its CDN (lib_url: another copy,
     for tests); every chart on the page waits for it."""

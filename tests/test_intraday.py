@@ -281,6 +281,18 @@ def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
     assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
 
 
+def test_trend_lines_of_each_period_come_from_its_own_candles():
+    """Owner, 2027-01-01: found again when a double click shows more candles."""
+    df = _path([(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (50, 104), (60, 150), (70, 120), (80, 150), (90, 123), (100, 150)], 101)
+    line = lambda first: next(t for t in intraday.trend_lines(df, first=first) if t["side"] == "up" and t["crossed"] is None)
+    assert (line(0)["x0"], line(0)["touches"]) == (10, 3) and (line(55)["x0"], line(55)["touches"]) == (70, 2)
+    for minutes in (5, 15):                                        # one list for each view, each from its own first candle
+        days = pd.bdate_range("2026-11-30", "2026-12-30")
+        f = intraday.frame("NVDA", pd.concat([_day(f"{d:%Y-%m-%d}") for d in days]), _day("2026-12-31", 3), minutes=minutes)
+        firsts = [next(i for i, d in enumerate(f.index.date) if d == sorted(set(f.index.date))[-k]) for k in f.attrs["days"]]
+        assert firsts[-1] == 0 and f.attrs["trends"] == [intraday.trend_lines(f, first=i) for i in firsts]
+
+
 def test_trend_lines_any_three_before_two_and_the_newest_price():
     """Owner, 2027-01-01: any three before any two, of two-point lines the most recent; the newest price only as a further point, never one of two."""
     line = lambda df: next((t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None), None)

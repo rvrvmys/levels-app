@@ -216,7 +216,7 @@ def test_each_period_draws_its_own_zones():
     assert [pd.Timestamp(d["shapes"][0]["x0"]) >= s[0] for d, s in zip(drawn, fig._levels_ranges["steps"])] == [True] * 3    # a band starts with its period
     assert fig.layout.shapes[0].y0 == 90 and fig.layout.margin.r > charts.price_px(float(df["High"].max()))                # opens with the first; room for every period's labels
     page = charts.chart_html(df, "T", z(90), [], {}, False, 800, more=more)
-    data = page.split("ZONES = ", 1)[1].split(", SHOWN = 0;", 1)[0]
+    data = page.split("ZONES = ", 1)[1].split(", SHOWN = 0,", 1)[0]
     assert [d["shapes"][0]["y0"] for d in json.loads(data)] == [90, 70, 60]
 
 
@@ -245,11 +245,12 @@ def test_previous_day_and_trend_lines_come_before_the_ah_line():
     c = pd.Series([100 + i * 0.1 for i in range(150)], index=idx)
     df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=idx)
     fig = charts.build_figure(df, "X Daily", [], [], {}, False, ah=dict(price=115.0, at=pd.Timestamp("2026-12-25 18:00", tz="America/New_York"), kind="AH"),
-                              prev=intraday.previous_day(df), trends=[dict(side="up", x0=100, y0=109.0, slope=0.1, touches=3, crossed=None), dict(side="up", x0=90, y0=109.0, slope=0.1, touches=2, crossed=2)],
+                              prev=intraday.previous_day(df), trends=[[dict(side="up", x0=100, y0=109.0, slope=0.1, touches=3, crossed=None), dict(side="up", x0=90, y0=109.0, slope=0.1, touches=2, crossed=2)], [dict(side="down", x0=5, y0=130.0, slope=-0.1, touches=2, crossed=None)]],
                               weekly_averages=[dict(name="W.EMA(9)", price=113.0, color="#7CC47F", near=True), dict(name="W.SMA(50)", price=80.0, color="#000000", near=False)])
     names = [a.text for a in fig.layout.annotations]
     assert [n.split()[0] for n in names[:3]] == ["W.EMA(9)", "W.SMA(50)", "PDH"] and [a.visible for a in fig.layout.annotations[:2]] == [True, False] and "AH" in names[-1] and fig.layout.shapes[-1].y0 == 115.0          # (_JS moves the last one)
     assert "0.996" in next(t for t in fig.data if t.name == "Trend up crossed").line.color and fig.layout.shapes[0].name == "W.EMA(9)"
+    assert [(fig.data[i].name, k, fig.data[i].visible) for i, k in fig._levels_ranges["lines"]] == [("Trend up", 0, True), ("Trend up crossed", 0, True), ("Trend down", 1, False)]      # the next period's wait for its double click
     line = next(t for t in fig.data if t.name == "Trend up")
     assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and line.x[1] == df.index[-1]
 
