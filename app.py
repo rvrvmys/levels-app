@@ -48,8 +48,8 @@ that edge with an arrow. Nothing weekly is on it.</p>
 nearest zone above and nearest below. Both only within 2 daily ATR of the price.</p>
 <h5>Trend lines (intraday, daily and weekly)</h5>
 <p>Dashed blue: a rising line under the price through swing lows. Dashed pink: a falling line over it through swing highs. The line joins the tips and bases (body ends) of
-swing candles within 0.030 ATR (its own setting, not the <i>Connect</i> box), from any swing on. Lines that reach one of the two newest swings go first; of these, four points or more when there are, else three, else two (three or more are thicker). A swing is the lowest low or highest high
-of 2 candles on both sides, in the last 130 candles; the newest candle counts too while it is beyond the two before it, and such a line can change as the price moves. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
+swing candles within 0.030 ATR (its own setting, not the <i>Connect</i> box), from any swing on. Four points or more when there are, else three, else two (three or more are thicker); of as many, one that reaches one of the two newest swings goes first. A swing is the lowest low or highest high
+of 2 candles on both sides, in the last 130 candles; newer ones, the newest candle too, count as a point when they fit a line through two others, but never make one. Of several, one that no wick went through, then the nearest to the price, shows; one a candle has closed through blinks and stays for 5 more candles (weekly: one more week). The <i>Trends</i> box switches them all off.</p>
 <h5>Volume</h5>
 <p>Bars under the price (the intraday chart's too) show candles at 1.0x their 20-bar average volume or more, as tall as that multiple. Green for
 up days, red for down days; a reversal wick flips the colour, Dojis get no bar. Hover a candle for its relative volume.</p>

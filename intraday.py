@@ -41,7 +41,7 @@ VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1      # candle itself the last
 VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and the gap over it, added to the chart's height
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
 TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_CONNECT = 130, 2, 10, 0.03      # trend_lines: how far back, a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (its own, not supply / demand's)
-TREND_RECENT = 2                               # lines that reach one of the so many newest swings go first (owner, 2027-01-01)
+TREND_RECENT = 2                               # of lines with as many points, those that reach one of the so many newest swings go first (owner, 2027-01-01)
 TREND_POINTS = 4                               # so many points on a line are looked for first, then one less, down to two (owner, 2027-01-01)
 TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
 TREND_COLORS = {"up": "#1565C0", "down": "#D81B60"}      # rising: blue, falling: pink
@@ -309,7 +309,7 @@ def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND
     if not near > 0:
         return out
     for ago in range(min(keep, len(df) - 1) + 1):                  # what the chart showed then, when that candle was the newest
-        for line in _best_lines(df.iloc[:len(df) - ago], near, newest=not ago):
+        for line in _best_lines(df.iloc[:len(df) - ago], near):
             last = len(df) - 1 - ago
             at, close = line["y0"] + line["slope"] * (last - line["x0"]), float(df["Close"].iloc[last])
             through = close < at - near if line["side"] == "up" else close > at + near
@@ -322,12 +322,12 @@ def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND
     return [line for line in out if line["crossed"] is None or earlier[line["side"], line["x0"]] is line]
 
 
-def _best_lines(df: pd.DataFrame, near: float, newest: bool = True) -> list[dict]:
+def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
     """At most one rising line under the price through swing lows, and one falling line over it through swing highs. A swing is the lowest low / highest high of
     TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; near the right end as many as there are, so that the newest highs and lows are in.
-    The newest candle can be one too (newest), while its low / high is beyond the two before it; a line that needs it goes after one of as many points through finished candles. The line joins the tips and bases (body ends)
-    of swing candles, in any mix, from any swing on, not only the highest or lowest. Owner, 2027-01-01: first the lines that reach one of the TREND_RECENT
-    newest swings, then the others; of these those through TREND_POINTS (four) or more within near of it, where there are none three, then two. First and last
+    A line is made by two swings with TREND_SIDE finished candles after them; a newer one, the newest candle too, counts as a point when it fits such a line, but never makes one. The line joins the tips and bases (body ends)
+    of swing candles, in any mix, from any swing on, not only the highest or lowest. Owner, 2027-01-01: first the lines through TREND_POINTS (four)
+    or more within near of it, where there are none three, then two; of as many points those that reach one of the TREND_RECENT newest swings. First and last
     TREND_SPAN candles apart at least; from the first on no finished candle closed beyond it. Of several, one that no wick went through either, then the nearest to the price."""
     skip = max(0, len(df) - 1 - TREND_BARS)
     df, out = df.iloc[skip:], []
@@ -338,9 +338,10 @@ def _best_lines(df: pd.DataFrame, near: float, newest: bool = True) -> list[dict
         tips, ends = sign * df[column].to_numpy(float), sign * df["Close"].to_numpy(float)
         bases, closes = np.minimum(ends, sign * df["Open"].to_numpy(float)), ends[:n]
         swings = np.array([i for i in range(TREND_SIDE, n + 1) if tips[i] <= tips[i - TREND_SIDE:i + TREND_SIDE + 1].min() and tips[i] < tips[i - 1]], dtype=int)
-        recent, best = swings[-TREND_RECENT:].min(initial=n + 1), None
-        for i in swings:
-            for j in swings[(swings >= i + TREND_SPAN) & (swings < n + newest)]:
+        made = swings[swings < n - TREND_SIDE]
+        recent, best = made[-TREND_RECENT:].min(initial=n + 1), None
+        for i in made:
+            for j in made[made >= i + TREND_SPAN]:
                 for start, end in ((u, v) for u in {tips[i], bases[i]} for v in {tips[j], bases[j]}):
                     slope = (end - start) / (j - i)
                     line = start + slope * (np.arange(i, n) - i)
@@ -349,8 +350,8 @@ def _best_lines(df: pd.DataFrame, near: float, newest: bool = True) -> list[dict
                     on = swings[swings >= i]
                     at = start + slope * (on - i)
                     on = on[(np.abs(tips[on] - at) <= near) | (np.abs(bases[on] - at) <= near)]
-                    clean = not (tips[i:n] < line - near).any() and (j < n or tips[n] >= end)
-                    rank = (bool(on[-1] >= recent), min(len(on), TREND_POINTS), bool(j < n), clean, line[-1], len(on))            # the highest under the price is the nearest
+                    clean = not (tips[i:n] < line - near).any()
+                    rank = (min(len(on), TREND_POINTS), bool(on[-1] >= recent), clean, line[-1], len(on))            # the highest under the price is the nearest
                     if best is None or rank > best[0]:
                         best = (rank, dict(side=side, x0=int(i) + skip, y0=round(float(sign * start), 4), slope=float(sign * slope), touches=len(on)))
         if best:

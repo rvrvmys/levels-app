@@ -281,17 +281,17 @@ def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
     assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
 
 
-def test_trend_lines_reach_the_newest_swings_and_the_newest_candle():
-    """Owner, 2027-01-01: always with the most recent highs and lows; today's price may be at such a low or high too."""
+def test_trend_lines_points_first_then_the_newest_swings():
+    """Owner, 2027-01-01: four, three, two points, in that order; of as many the most recent ones; the newest price only as a further point, never one of two."""
     line = lambda df: next((t for t in intraday.trend_lines(df) if t["side"] == "up" and t["crossed"] is None), None)
     path = [(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (50, 104), (60, 150), (75, 120), (85, 150), (100, 123), (110, 150)]
+    assert (line(_path(path, 111))["x0"], line(_path(path, 111))["touches"]) == (10, 3)                # three points go before two newer ones
+    path[3] = (30, 109)
     got = line(_path(path, 111))
-    assert got["touches"] == 2 and abs(got["y0"] + got["slope"] * (100 - got["x0"]) - 123) < 1e-9                 # two points, but the newest ones; the older line has three
-    assert line(_path(path[:7], 61))["touches"] == 3              # no newer swings: that older line
-    today = line(_path([(0, 130), (20, 100), (30, 130), (45, 110)], 46))
-    assert today["x0"] == 20 and today["touches"] == 2 and abs(today["slope"] - 0.4) < 1e-9          # the low of the newest candle is the second point
-    later = _path([(0, 130), (20, 100), (30, 130), (45, 110), (47, 104)], 48)
-    assert not [t for t in intraday.trend_lines(later) if t["crossed"] is not None]                  # a line that needed it is not one that was crossed
+    assert got["touches"] == 2 and abs(got["y0"] + got["slope"] * (100 - got["x0"]) - 123) < 1e-9          # two everywhere: the newest swing's
+    assert line(_path([(0, 130), (20, 100), (30, 130), (45, 110)], 46)) is None                            # today's low and one other: no line
+    fits = line(_path([(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (45, 103.5)], 46))
+    assert (fits["x0"], fits["touches"]) == (10, 3) and abs(fits["slope"] - 0.1) < 1e-9                    # today's low at a line through two others: its third point
 
 
 def test_trend_lines_look_for_four_points_then_three_then_two():
