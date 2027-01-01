@@ -40,7 +40,7 @@ VOL_BARS, VOL_MIN = 20, 1.0                    # volume bars under the candles, 
 VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1      # candle itself the last of them; a reversal wick flips the color, a Doji has no bar (owner, 2027-01-01)
 VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and the gap over it, added to the chart's height
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
-TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_NEAR = 130, 4, 10, 0.25      # trend_lines: how far back, a swing's candles on both sides, the least distance of two swings, a touch in average candles
+TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_CONNECT = 130, 2, 10, 0.02      # trend_lines: how far back, a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (as supply / demand, zone_tools.SD_CONNECT_ATR)
 TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
 TREND_COLORS = {"up": "#1565C0", "down": "#D81B60"}      # rising: blue, falling: pink
 HEAD = "Intraday"                              # the name live_update's answer goes by on the page (window.__lvLive)
@@ -296,50 +296,60 @@ def previous_day(daily: pd.DataFrame, before: date | None = None) -> dict | None
     return dict(day=pd.Timestamp(done.index[-1]).date(), **{k.lower(): float(row[k]) for k in ("High", "Low", "Close")})
 
 
-def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP) -> list[dict]:
+def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP, connect: float = TREND_CONNECT) -> list[dict]:
     """The chart's trend lines (owner, 2027-01-01): the best rising one under the price and the best falling one over it, as they stand now (_best_lines), and every
-    one a candle closed through up to keep candles ago. Dicts: side, x0 (candle number), y0, slope (per candle), touches, crossed: how many candles ago
+    one a candle closed through up to keep candles ago. connect: how near to the line a candle's tip or base must be to count, in ATR (14) of the finished candles, the
+    same as for supply / demand. Dicts: side, x0 (candle number), y0, slope (per candle), touches, crossed: how many candles ago
     the close went through it (0: the newest candle, None: it stands)."""
-    out = []
+    done, out = df.iloc[:-1], []
+    before = done["Close"].shift()
+    near = connect * float(pd.concat([done["High"] - done["Low"], (done["High"] - before).abs(), (done["Low"] - before).abs()], axis=1).max(axis=1).tail(14).mean()) if len(done) else 0.0
+    if not near > 0:
+        return out
     for ago in range(min(keep, len(df) - 1) + 1):                  # what the chart showed then, when that candle was the newest
-        for line in _best_lines(df.iloc[:len(df) - ago]):
+        for line in _best_lines(df.iloc[:len(df) - ago], near):
             last = len(df) - 1 - ago
             at, close = line["y0"] + line["slope"] * (last - line["x0"]), float(df["Close"].iloc[last])
-            through = close < at if line["side"] == "up" else close > at
+            through = close < at - near if line["side"] == "up" else close > at + near
             if through or not ago:
                 out.append(dict(line, crossed=ago if through else None))
-    return out
+    earlier = {}                                                    # crossed ones of one side from the same swing, by its tip and by its base: the first to be crossed stands for them
+    for line in out:
+        if line["crossed"] is not None:
+            earlier[line["side"], line["x0"]] = line
+    return [line for line in out if line["crossed"] is None or earlier[line["side"], line["x0"]] is line]
 
 
-def _best_lines(df: pd.DataFrame) -> list[dict]:
-    """At most one rising line under the price through two or more swing lows, and one falling line over it through swing highs. A swing
-    is the lowest low / highest high of TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; no finished candle closed
-    beyond the line. Of several, the nearest to the price; one touched three times or more, and not far off, goes first. The newest candle takes no part, so a
-    line stands still while it moves."""
+def _best_lines(df: pd.DataFrame, near: float) -> list[dict]:
+    """At most one rising line under the price through swing lows, and one falling line over it through swing highs. A swing is the lowest low / highest high of
+    TREND_SIDE candles on both sides, within the last TREND_BARS finished candles. The line joins the tips and bases (body ends) of swing candles, in any
+    mix, from any swing on, not only the highest or lowest: three or more within near of it, and only where there are none two (owner, 2027-01-01). First and last
+    TREND_SPAN candles apart at least; from the first on no finished candle closed beyond it. Of several, one that no wick went through either, then the nearest to the price. The newest candle
+    takes no part, so a line stands still while it moves."""
     done, out = df.iloc[:-1], []
     skip = max(0, len(done) - TREND_BARS)
     done = done.iloc[skip:]
     n = len(done)
     if n < 2 * TREND_SIDE + TREND_SPAN:
         return out
-    near, now = float((done["High"] - done["Low"]).mean()), n - 1
     for side, column, sign in (("up", "Low", 1), ("down", "High", -1)):           # sign: the falling line is the rising one upside down
-        ends, closes = sign * done[column].to_numpy(float), sign * done["Close"].to_numpy(float)
-        swings = [i for i in range(TREND_SIDE, n - TREND_SIDE) if ends[i] <= ends[i - TREND_SIDE:i + TREND_SIDE + 1].min() and ends[i] < ends[i - 1]]
+        tips, closes = sign * done[column].to_numpy(float), sign * done["Close"].to_numpy(float)
+        bases = np.minimum(closes, sign * done["Open"].to_numpy(float))
+        swings = np.array([i for i in range(TREND_SIDE, n - TREND_SIDE) if tips[i] <= tips[i - TREND_SIDE:i + TREND_SIDE + 1].min() and tips[i] < tips[i - 1]], dtype=int)
         best = None
-        for a, i in enumerate(swings):
-            for j in swings[a + 1:]:
-                slope = (ends[j] - ends[i]) / (j - i)
-                if j - i < TREND_SPAN or slope <= 0:
-                    continue
-                line = ends[i] + slope * (np.arange(i, n) - i)
-                if (closes[i:] < line).any() or (ends[i:] < line - TREND_NEAR * near).any():
-                    continue
-                touches = sum(1 for k in swings if k >= i and abs(ends[k] - line[k - i]) <= TREND_NEAR * near)
-                away = closes[now] - line[-1]
-                rank = (touches >= 3 and away <= 5 * near, -away)
-                if best is None or rank > best[0]:
-                    best = (rank, dict(side=side, x0=i + skip, y0=round(sign * ends[i], 4), slope=sign * slope, touches=touches))
+        for i in swings:
+            for j in swings[swings >= i + TREND_SPAN]:
+                for start, end in ((u, v) for u in {tips[i], bases[i]} for v in {tips[j], bases[j]}):
+                    slope = (end - start) / (j - i)
+                    if slope <= 0 or (closes[i:] < start + slope * (np.arange(i, n) - i) - near).any():
+                        continue
+                    on = swings[swings >= i]
+                    at = start + slope * (on - i)
+                    touches = int(((np.abs(tips[on] - at) <= near) | (np.abs(bases[on] - at) <= near)).sum())
+                    clean = not (tips[i:] < start + slope * (np.arange(i, n) - i) - near).any()
+                    rank = (touches >= 3, clean, start + slope * (n - 1 - i), touches)            # the highest under the price is the nearest
+                    if best is None or rank > best[0]:
+                        best = (rank, dict(side=side, x0=int(i) + skip, y0=round(float(sign * start), 4), slope=float(sign * slope), touches=touches))
         if best:
             out.append(best[1])
     return out
@@ -359,11 +369,11 @@ def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> lis
     return out
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True, connect: float = TREND_CONNECT) -> pd.DataFrame:
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
-    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines. VolAvg: the average volume of 20 candles, none
+    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines (connect: theirs). VolAvg: the average volume of 20 candles, none
     for an index or a coin (as VWAP)."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
@@ -389,7 +399,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     before = {d: official.get(p, float(last[p])) for p, d in zip(order, order[1:])}
     df["Before"] = days.map(before).astype(float)
     df = df[days.isin(order[-show[-1]:])]
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": trend_lines(df), "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": trend_lines(df, connect=connect), "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
     return df
 
 

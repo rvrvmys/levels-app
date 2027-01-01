@@ -262,6 +262,21 @@ def test_trend_lines():
     other = next(t for t in intraday.trend_lines(down) if t["side"] == "down")
     assert other["y0"] == 200 and abs(other["slope"] + 0.1) < 1e-9 and other["touches"] == 3
     assert line["crossed"] is None
-    crossed = lambda n, keep=5: [t["crossed"] for t in intraday.trend_lines(pd.concat([up, _path([(0, 104), (1, 104)], n)]), keep) if t["side"] == "up" and t["x0"] == 10]      # closed under 105
+    crossed = lambda n, keep=5: [t["crossed"] for t in intraday.trend_lines(pd.concat([up, _path([(0, 104), (1, 104)], n)]), keep) if (t["side"], t["y0"], round(t["slope"], 9)) == ("up", 100, 0.1)]      # closed under 105
     assert [crossed(n) for n in (1, 2, 6, 7)] == [[0], [1], [5], []] and [crossed(n, 1) for n in (1, 2, 3)] == [[0], [1], []]          # five more candles, weekly one
     assert intraday.trend_lines(up.iloc[:15]) == []
+
+
+def test_trend_lines_join_tips_and_bases_within_the_connect_distance():
+    """Owner, 2027-01-01: as supply / demand (0.02 ATR), from any swing, three points first, two only where there are no three."""
+    import zone_tools as wb
+    assert intraday.TREND_CONNECT == wb.SD_CONNECT_ATR
+    up = _path([(0, 110), (10, 90), (20, 112), (30, 101), (40, 114), (50, 103), (60, 116), (70, 105), (80, 118)], 81)          # the lowest low is off the line of the other three
+    line = lambda df, **k: next((t for t in intraday.trend_lines(df, **k) if t["side"] == "up" and t["crossed"] is None), None)
+    got = line(up)
+    assert (got["x0"], got["touches"]) == (30, 3) and abs(got["slope"] - 0.1) < 1e-9
+    up.iloc[50, up.columns.get_loc("Low")] -= 0.6                                                                               # a long wick there: its base is on the line
+    up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.0, 103.2]
+    assert (line(up)["x0"], line(up)["touches"]) == (30, 3)
+    up.iloc[50, [up.columns.get_loc("Open"), up.columns.get_loc("Close")]] = [103.3, 103.4]                                     # neither tip nor base within 0.02 ATR: two points, or a wider distance
+    assert line(up)["touches"] == 2 and line(up, connect=0.3)["touches"] >= 3
