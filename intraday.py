@@ -41,6 +41,7 @@ VOLUME_WICK, SMALL_BODY, DOJI_BODY = 0.5, 0.3, 0.1      # candle itself the last
 VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and the gap over it, added to the chart's height
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
 TREND_BARS, TREND_SIDE, TREND_SPAN, TREND_NEAR = 130, 4, 10, 0.25      # trend_lines: how far back, a swing's candles on both sides, the least distance of two swings, a touch in average candles
+TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
 TREND_COLORS = {"up": "#1565C0", "down": "#D81B60"}      # rising: blue, falling: pink
 HEAD = "Intraday"                              # the name live_update's answer goes by on the page (window.__lvLive)
 
@@ -301,12 +302,26 @@ def previous_day(daily: pd.DataFrame, now: datetime | None = None) -> dict | Non
     return dict(day=pd.Timestamp(done.index[-1]).date(), **{k.lower(): float(row[k]) for k in ("High", "Low", "Close")})
 
 
-def trend_lines(df: pd.DataFrame) -> list[dict]:
-    """At most two trend lines (owner, 2027-01-01): a rising one under the price through two or more swing lows, a falling one over it through swing highs. A swing
-    is the lowest low / highest high of TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; a line that a finished candle closed
-    beyond is gone. Of several, the nearest to the price; one touched three times or more, and not far off, goes first. The newest candle takes no part, so a
-    line stands still while it moves; broken: its close is beyond the line (drawn blinking, gone with the next candle).
-    Dicts: side, x0 (candle number), y0, slope (per candle), touches, broken."""
+def trend_lines(df: pd.DataFrame, keep: int = TREND_KEEP) -> list[dict]:
+    """The chart's trend lines (owner, 2027-01-01): the best rising one under the price and the best falling one over it, as they stand now (_best_lines), and every
+    one a candle closed through up to keep candles ago. Dicts: side, x0 (candle number), y0, slope (per candle), touches, crossed: how many candles ago
+    the close went through it (0: the newest candle, None: it stands)."""
+    out = []
+    for ago in range(min(keep, len(df) - 1) + 1):                  # what the chart showed then, when that candle was the newest
+        for line in _best_lines(df.iloc[:len(df) - ago]):
+            last = len(df) - 1 - ago
+            at, close = line["y0"] + line["slope"] * (last - line["x0"]), float(df["Close"].iloc[last])
+            through = close < at if line["side"] == "up" else close > at
+            if through or not ago:
+                out.append(dict(line, crossed=ago if through else None))
+    return out
+
+
+def _best_lines(df: pd.DataFrame) -> list[dict]:
+    """At most one rising line under the price through two or more swing lows, and one falling line over it through swing highs. A swing
+    is the lowest low / highest high of TREND_SIDE candles on both sides, within the last TREND_BARS finished candles; no finished candle closed
+    beyond the line. Of several, the nearest to the price; one touched three times or more, and not far off, goes first. The newest candle takes no part, so a
+    line stands still while it moves."""
     done, out = df.iloc[:-1], []
     skip = max(0, len(done) - TREND_BARS)
     done = done.iloc[skip:]
@@ -332,9 +347,7 @@ def trend_lines(df: pd.DataFrame) -> list[dict]:
                 if best is None or rank > best[0]:
                     best = (rank, dict(side=side, x0=i + skip, y0=round(sign * ends[i], 4), slope=sign * slope, touches=touches))
         if best:
-            line = best[1]
-            at = line["y0"] + line["slope"] * (len(df) - 1 - line["x0"])
-            out.append(dict(line, broken=bool(sign * float(df["Close"].iloc[-1]) < sign * at)))
+            out.append(best[1])
     return out
 
 
@@ -568,9 +581,9 @@ _JS = r"""
       }
       if (ly.some(function(v){ return v !== null; })) out.push({type: "scatter", mode: "lines", name: k, x: lx, y: ly, connectgaps: false, line: {color: COLORS[k], width: 1.6}, hoverinfo: "skip"});
     });
-    TRENDS.forEach(function(t){ var n = parseInt(TCOLORS[t.side].slice(1), 16), tc = t.broken ? "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)" : TCOLORS[t.side];      // (the page blinks that opacity)
+    TRENDS.forEach(function(t){ var n = parseInt(TCOLORS[t.side].slice(1), 16), tc = t.crossed !== null ? "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + ",0.996)" : TCOLORS[t.side];      // (the page blinks that opacity)
                                    // trend lines, on to the right edge; thicker with three touches
-      out.push({type: "scatter", mode: "lines", name: "Trend " + t.side, x: [t.x0, end()], y: [t.y0, t.y0 + t.slope * (end() - t.x0)], line: {color: tc, width: t.touches > 2 ? 2.6 : 1.6, dash: "8px,3px"}, hoverinfo: "skip"});
+      out.push({type: "scatter", mode: "lines", name: "Trend " + t.side + (t.crossed !== null ? " crossed" : ""), legendgroup: t.side + (t.crossed !== null), showlegend: !out.some(function(o){ return o.legendgroup === t.side + (t.crossed !== null); }), x: [t.x0, end()], y: [t.y0, t.y0 + t.slope * (end() - t.x0)], line: {color: tc, width: t.touches > 2 ? 2.6 : 1.6, dash: "8px,3px"}, hoverinfo: "skip"});
     });
     if (ROOM) out.push({type: "bar", name: "Rel volume", x: x, y: S.vy, yaxis: "y2", marker: {color: S.vc, opacity: 0.45}, hovertext: S.vt, hoverinfo: "text", showlegend: false});
     out.forEach(function(t){ old.forEach(function(o){ if (o.name === t.name && o.visible !== undefined) t.visible = o.visible; }); });   // a line switched off stays off

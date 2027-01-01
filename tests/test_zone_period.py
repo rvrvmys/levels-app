@@ -128,5 +128,15 @@ def test_daily_marks_are_the_supertrend_and_the_nearest_average_each_side():
     assert [(m["name"], m["price"], "color" in m) for m in marks] == [("D.ST", 95.004, False), ("D.SMA(35)", 104.0, True), ("D.EMA(9)", 99.0, True)]
     top = space["daily_marks"](shown.assign(ST=float("nan")), {"EMA(9)": line(99.0), 21: line(97.0)})
     assert [m["name"] for m in top] == ["D.EMA(9)"]                                  # a price over all of them has none above
-    week = space["near_averages"](shown, {"EMA(9)": line(99.0), 21: line(97.0), 35: line(104.0)}, weekly=True)
-    assert [(m["name"], m["price"], m["outline"]) for m in week] == [("W.SMA(35)", 104.0, True), ("W.EMA(9)", 99.0, True)]
+
+
+def test_weekly_averages_within_two_daily_atr():
+    """Owner, 2027-01-01: on the daily chart, never on the intraday one."""
+    source = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+    line = lambda v: pd.Series([v, v])
+    smas = {"EMA(9)": line(103.0), 21: line(95.9), 35: line(104.1), 50: line(float("nan"))}
+    space = dict(charts=charts, WEEKLY_NEAR_ATR=2.0, bars_shown=lambda raw, cfg: raw, averages=lambda *a: (None, smas), lv=type("lv", (), dict(TIMEFRAMES={"Weekly": {}}, atr=staticmethod(lambda df: 2.0))))
+    exec(compile(ast.Module([n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "weekly_averages"], []), "app", "exec"), space)
+    data = {"Daily": pd.DataFrame({"Close": [99.0, 100.0]}), "Weekly": None}
+    assert [(m["name"], m["price"]) for m in space["weekly_averages"](data)] == [("W.EMA(9)", 103.0)]
+    assert [m["name"] for m in space["weekly_averages"](data, every=True)] == ["W.EMA(9)", "W.SMA(21)", "W.SMA(35)"]

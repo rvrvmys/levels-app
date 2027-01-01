@@ -196,10 +196,10 @@ def txt_label_spots(taken: list[tuple[float, float]], txt_zones: list[dict], lab
 
 
 def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_zones: list[dict], txt_zones: list[dict],
-                ah: dict | None, pane: float, prev: dict | None = None, weekly_zones: list[dict] | None = None) -> None:
+                ah: dict | None, pane: float, prev: dict | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> None:
     """One period's zones and labels (and the after-hours line) on fig: seen = the candles of the period, end = the bands'
     right end, pane = the price pane's height in pixels, prev = the previous day's high, low and close (intraday.previous_day),
-    weekly_zones = the weekly chart's nearest ones for the daily chart (app.weekly_bands)."""
+    weekly_zones = the weekly chart's nearest ones for the daily chart (app.weekly_bands), weekly_averages = its averages near the price (app.weekly_averages)."""
     for z in zones:
         support = z["type"] == "Support"
         col = GREEN if support else RED
@@ -246,6 +246,16 @@ def _draw_zones(fig: go.Figure, seen: pd.DataFrame, end, zones: list[dict], sd_z
         taken.append((y, y + label_h))
         fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor="bottom", showarrow=False, text=z["label"] + {1: " \u2191", -1: " \u2193", 0: ""}[out],
                            font=dict(size=10, color=z["color"], weight=700), bgcolor="rgba(255,255,255,0.7)", **_full(z["full"]))
+    for m in weekly_averages or []:           # light dots over the newest candles in the average's color, its name as the zones' (owner, 2027-01-01)
+        name, y = m["name"], m["price"] - label_h / 2
+        for step in range(1, 13):             # where no other name is: at the line, else the nearest free place over or under it
+            if not any(y < b - 1e-9 and a + 1e-9 < y + label_h for a, b in taken):
+                break
+            y = m["price"] - label_h / 2 + (step + 1) // 2 * (1 if step % 2 else -1) * label_h / 2
+        taken.append((y, y + label_h))
+        fig.add_shape(type="line", name=name, x0=0.9, x1=1, y0=m["price"], y1=m["price"], xref="paper", yref="y", opacity=0.8, line=dict(color=m["color"], width=2.5, dash="2px,4px"))
+        fig.add_annotation(name=name, x=1, xref="paper", xanchor="left", xshift=2, y=y, yref="y", yanchor="bottom", showarrow=False, text=average_text(m),
+                           font=dict(size=10, color=m["color"], weight=700), bgcolor="rgba(255,255,255,0.7)", **_full(f"Weekly chart's {name[2:]}: {m['price']:,.2f}"))
     spots = txt_label_spots(taken, txt_zones, label_h)
     for tz, (ty, tanchor) in zip(txt_zones, spots):   # textbook zones: dotted, label under the box's bottom left (over it if taken), or at the period's start: a daily one can be older
         fig.add_shape(type="rect", x0=tz["x0"], x1=end, y0=tz["low"], y1=tz["high"], xref="x", yref="y",
@@ -281,13 +291,17 @@ def prev_spot(seen: pd.DataFrame, prev: dict, label_h: float) -> float:
     return 0.88
 
 
+def average_text(m: dict) -> str:
+    return f"{m['name']} {m['price']:.2f}"
+
+
 def ah_text(ah: dict) -> str:
     return f"<b>{'Pre' if ah.get('kind') == 'Pre' else 'AH'} {ah['price']:,.2f}</b>"
 
 
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, ah: dict | None = None,
-                 more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None) -> go.Figure:
+                 more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> go.Figure:
     """zones: dicts with low, high, type ("Support" / "Resistance"), label, optional x0.
     sd_zones: supply / demand zones: low, high, x0 (oldest wick), color, label.
     txt_zones: textbook zones (zone_tools.txtbook_zones): dotted blue (demand) / orange (supply) boxes.
@@ -316,9 +330,10 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
                                      line=dict(color=col, width=1.6), hoverinfo="skip"))
     for t in trends or []:                    # intraday.trend_lines, to the newest candle; thicker with three touches (owner, 2027-01-01)
-        at = [t["x0"], len(x) - 1]
-        fig.add_trace(go.Scatter(x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=f"Trend {t['side']}", hoverinfo="skip",
-                                 line=dict(color=_blink(TREND_COLORS[t["side"]]) if t.get("broken") else TREND_COLORS[t["side"]], width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")))
+        at, crossed = [t["x0"], len(x) - 1], t["crossed"] is not None
+        name, side = f"Trend {t['side']}{' crossed' if crossed else ''}", TREND_COLORS[t["side"]]
+        fig.add_trace(go.Scatter(x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", legendgroup=name, showlegend=name not in [o.name for o in fig.data],
+                                 line=dict(color=_blink(side) if crossed else side, width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")))
     pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
     lo, hi = float(df["Low"].min()), float(df["High"].max())
@@ -339,11 +354,11 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
     drawn = []                                # each period's zones as Plotly shapes and annotations, for _JS
     for (z, sd, txt), step in zip(periods, steps):
         layer = go.Figure()
-        _draw_zones(layer, df[x >= step[0]], end, z, sd, txt or [], ah, pane, prev, weekly_zones)
+        _draw_zones(layer, df[x >= step[0]], end, z, sd, txt or [], ah, pane, prev, weekly_zones, weekly_averages)
         drawn.append({k: layer.to_plotly_json()["layout"].get(k, []) for k in ("shapes", "annotations")})
     fig.update_layout(**drawn[0])
     fig.update_layout(
-        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin([z for p in periods for z in p[1]], hi, weekly_zones), t=80, b=40),
+        title=dict(text=title, x=0.01, y=0.98, yanchor="top", font=dict(size=15)), height=height, margin=dict(l=60, r=right_margin([z for p in periods for z in p[1]], hi, (weekly_zones or []) + [dict(label=average_text(m)) for m in weekly_averages or []]), t=80, b=40),
         xaxis=dict(rangeslider=dict(visible=False), range=steps[0],
                    rangebreaks=[] if weekly else [dict(bounds=["sat", "mon"]), dict(values=_missing_days(df))],
                    showgrid=True, gridcolor="rgba(0,0,0,0.06)", tickformat="%b %d '%y" if not weekly else "%b '%y", anchor="y2" if has_vol else "y"),
@@ -493,6 +508,13 @@ _JS = r"""
     var fitted = Math.abs(yr[0] - was[0]) < tol && Math.abs(yr[1] - was[1]) < tol, lay = {};
     function put(v, x){ var all = Array.from(v); all[n] = x; return all; }
     LO[n] = u.low; HI[n] = u.high;
+    ZONES.forEach(function(z){                                     // the weekly averages on the daily chart, their names move along
+      z.shapes.forEach(function(s){
+        var w = s.name && u.weekly[s.name], l = w && z.annotations.find(function(t){ return t.name === s.name; });
+        if (!w || !l || s.y0 === w[0]) return;
+        l.y += w[0] - s.y0; l.text = w[1]; s.y0 = s.y1 = w[0]; Object.assign(lay, zonesOf(SHOWN));
+      });
+    });
     if (u.ah && AH !== null) {
       AH = u.ah.price;
       ZONES.forEach(function(z){                                   // the line and its label are the last ones drawn (_draw_zones)
@@ -557,16 +579,17 @@ _JS = r"""
 """
 
 
-def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str) -> dict:
+def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str, weekly_averages: list[dict] | None = None) -> dict:
     """What the 30-second check sends to a chart already on the page (_JS __lvLive): the newest candle with its hover, the last value of every
-    average, its volume bar (None under VOL_MIN) and the AH / Pre line. key: "SPY Daily", the start of the chart's title."""
+    average, its volume bar (None under VOL_MIN) and the AH / Pre line. key: "SPY Daily", the start of the chart's title.
+    weekly_averages: all of the weekly chart's, those drawn on the daily one move."""
     day, bar = df.index[-1], df.iloc[-1]
     num = lambda v: float(v) if v == v and v is not None else None
     lines = {n if isinstance(n, str) else f"SMA({n})": num(s.reindex(df.index).iloc[-1]) for n, s in smas.items()}
     if "ST" in df.columns:
         lines.update({name: num(bar["ST"]) if bar["STtrend"] == side else None for side, name in ((1, "Supertrend bull"), (-1, "Supertrend bear"))})
     vx, vy, vc, vh = volume_bars(df.iloc[-1:]) if "VolAvg20" in df else ([], [], [], [])
-    return dict(key=key, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
+    return dict(key=key, weekly={m["name"]: [m["price"], average_text(m)] for m in weekly_averages or []}, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
                 vol=[vy[0], vc[0], vh[0]] if vx else None, **{k.lower(): float(bar[k]) for k in ("Open", "High", "Low", "Close")},
                 ah=dict(price=ah["price"], text=ah_text(ah), hover=pricefeed.outside_text(ah, ah.get("close") or float(bar["Close"]))) if ah else None)
 
@@ -579,8 +602,8 @@ def live_script(updates: dict) -> str:
 
 def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                weekly: bool, height: int = 820, inline_js: bool = False, txt_zones: list[dict] | None = None,
-               ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None) -> str:
-    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones, ah, more, prev, trends, weekly_zones)
+               ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
+    fig = build_figure(df, title, zones, sd_zones, smas, weekly, height, txt_zones, ah, more, prev, trends, weekly_zones, weekly_averages)
     div_id = "chart-" + str(abs(hash((title, len(df), float(df['Close'].iloc[-1])))) % 10 ** 8)
     html = fig.to_html(include_plotlyjs=True if inline_js else "cdn", full_html=False, div_id=div_id,
                        config=dict(scrollZoom=True, displaylogo=False, doubleClick=False,   # the double tap is ours (_JS)
@@ -598,13 +621,13 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
 
 def chart_div(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
               weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, lib_url: str | None = None,
-              ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None) -> str:
+              ah: dict | None = None, more: list[tuple] | None = None, prev: dict | None = None, trends: list[dict] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> str:
     """The chart as a piece of the page itself, no frame (owner, 2026-12-21: no scroll bar inside the chart, the page
     redraws): for st.html(..., unsafe_allow_javascript=True). plotly.js loads once from its CDN (lib_url: another copy,
     for tests); every chart on the page waits for it."""
     import re
     from plotly.offline import get_plotlyjs_version
-    page = chart_html(df, title, zones, sd_zones, smas, weekly, height, inline_js=False, txt_zones=txt_zones, ah=ah, more=more, prev=prev, trends=trends, weekly_zones=weekly_zones)
+    page = chart_html(df, title, zones, sd_zones, smas, weekly, height, inline_js=False, txt_zones=txt_zones, ah=ah, more=more, prev=prev, trends=trends, weekly_zones=weekly_zones, weekly_averages=weekly_averages)
     body = page.split("<body style='margin:0'>", 1)[1].rsplit("</body>", 1)[0]
     scripts = [m.group(2) for m in re.finditer(r"<script([^>]*)>(.*?)</script>", body, re.S) if "src=" not in m.group(1)]
     markup = re.sub(r"<script[^>]*>.*?</script>", "", body, flags=re.S)

@@ -264,6 +264,7 @@ def test_trend_lines():
     down = 300 - up.rename(columns={"High": "Low", "Low": "High"})                                                          # upside down: the falling one
     other = next(t for t in intraday.trend_lines(down) if t["side"] == "down")
     assert other["y0"] == 200 and abs(other["slope"] + 0.1) < 1e-9 and other["touches"] == 3
-    broken = pd.concat([up, _path([(0, 104), (1, 104)], 2)])                                                                # closed under 105: gone once the candle is finished
-    assert [t["broken"] for t in intraday.trend_lines(broken.iloc[:-1]) if t["side"] == "up"] == [True] and not line["broken"] and not any(t["side"] == "up" for t in intraday.trend_lines(broken))
+    assert line["crossed"] is None
+    crossed = lambda n, keep=5: [t["crossed"] for t in intraday.trend_lines(pd.concat([up, _path([(0, 104), (1, 104)], n)]), keep) if t["side"] == "up" and t["x0"] == 10]      # closed under 105
+    assert [crossed(n) for n in (1, 2, 6, 7)] == [[0], [1], [5], []] and [crossed(n, 1) for n in (1, 2, 3)] == [[0], [1], []]          # five more candles, weekly one
     assert intraday.trend_lines(up.iloc[:15]) == []
