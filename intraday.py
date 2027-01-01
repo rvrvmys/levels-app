@@ -42,7 +42,7 @@ VOL_PX, VOL_GAP = 90, 8                        # the height of their pane and th
 ORB_COLOR, PREV_COLOR = "#00838F", "#8D5524"   # the opening range (dark cyan), the previous day's high, low and close (brown) (owner, 2027-01-01)
 TREND_SIDE, TREND_SPAN, TREND_CONNECT = 2, 10, 0.03      # trend_lines: a swing's candles on both sides, the least length, how near a tip or base is to the line, in ATR (its own, not supply / demand's)
 TREND_RECENT = 2                               # lines that reach one of the so many newest swings go first, a three before an older four, but never a two before a three (owner, 2027-01-01)
-TREND_POINTS = 4                               # so many points on a line are looked for first, then one less, down to two (owner, 2027-01-01)
+TREND_POINTS = 4                               # a line through so many points or more goes before one through three, both recent or both older (owner, 2027-01-01)
 TREND_KEEP = 5                                 # a line closed through stays, blinking, for so many candles after it (owner, 2027-01-01)
 TREND_COLORS = {"up": "#1565C0", "down": "#D81B60"}      # rising: blue, falling: pink
 HEAD = "Intraday"                              # the name live_update's answer goes by on the page (window.__lvLive)
@@ -342,8 +342,8 @@ def _best_lines(df: pd.DataFrame, near: float, skip: int = 0) -> list[dict]:
         for i in made:
             later = np.arange(1, n - i)
             for start in {tips[i], bases[i]}:
-                steepest = ((closes[i + 1:] + near - start) / later).min()          # steeper, and a finished candle closed beyond the line
-                unbroken = ((tips[i + 1:n] + near - start) / later).min()           # steeper, and a wick went through it
+                steepest = np.nanmin((closes[i + 1:] + near - start) / later)          # steeper, and a finished candle closed beyond the line
+                unbroken = np.nanmin((tips[i + 1:n] + near - start) / later)           # steeper, and a wick went through it
                 on = swings[swings >= i]
                 for j in made[made >= i + TREND_SPAN]:
                     for end in {tips[j], bases[j]}:
@@ -375,11 +375,11 @@ def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> lis
     return out
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True, connect: float = TREND_CONNECT) -> pd.DataFrame:
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
-    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines of each view a double click shows (connect: theirs). VolAvg: the average volume of 20 candles, none
+    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines of each view a double click shows. VolAvg: the average volume of 20 candles, none
     for an index or a coin (as VWAP)."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
@@ -407,7 +407,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     df = df[days.isin(order[-show[-1]:])]
     begins = [i for i, d in enumerate(df.index.date) if i == 0 or d != df.index[i - 1].date()]
     views = [begins[-k] for k in show if k < len(begins)] + [0]          # the first candle of each, as steps() in _JS
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": [trend_lines(df, connect=connect, first=i) for i in views], "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": [trend_lines(df, first=i) for i in views], "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
     return df
 
 

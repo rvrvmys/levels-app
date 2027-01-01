@@ -317,3 +317,9 @@ def test_trend_lines_a_recent_three_goes_before_an_older_four():
     assert best(x90=119) == (10, 4)                                # no recent three: the older four, not a recent two
     assert best(x90=119, x40=106) == (10, 3)                       # the older three
     assert best(x90=119, x40=106, x25=104)[1] == 2
+
+
+def test_a_candle_without_a_price_does_not_hide_the_trend_lines():
+    df = _path([(0, 130), (10, 100), (20, 130), (30, 102), (40, 130), (50, 104), (60, 150)], 61)
+    df.iloc[20] = float("nan")
+    assert next(t for t in intraday.trend_lines(df) if t["side"] == "up")["touches"] == 3

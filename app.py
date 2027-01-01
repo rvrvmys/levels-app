@@ -56,7 +56,7 @@ up days, red for down days; a reversal wick flips the colour, Dojis get no bar. 
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
 6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. A dotted black line shows the last price outside the session: AH after the close, Pre (premarket) from 3 AM Central to the open. Type a ticker anywhere on the page and press Enter to
-chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle of the intraday, daily and weekly charts, its averages and the AH / Pre line; zones stay as they are until Show charts. Zooming out on the price axis makes the chart shorter;
+chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle of the intraday, daily and weekly charts, its averages and the AH / Pre line; zones and the daily and weekly trend lines stay as they are until Show charts (the intraday chart's trend lines move along). Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
