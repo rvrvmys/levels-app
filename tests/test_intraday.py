@@ -220,9 +220,10 @@ def test_opening_range_and_previous_day():
     assert prev == dict(day=date(2026, 12, 30), high=104.0, low=98.0, close=101.0) and intraday.previous_day(daily.iloc[:0], date(2026, 12, 31)) is None
     assert intraday.previous_day(daily, date(2027, 1, 1))["day"] == date(2026, 12, 31)
     one, two = (intraday.frame("NVDA", _day("2026-12-30"), _day("2026-12-31", n)) for n in (1, 2))
-    for late in (_day("2026-12-31", 2), _day("2026-12-31", 2).iloc[:0]):                                                       # whatever today is, ahead of the open too: the day before the newest on the chart
-        f = intraday.frame("NVDA", pd.concat([_day("2026-12-29"), _day("2026-12-30")]), late, daily)
-        assert next(m for m in f.attrs["marks"] if m["name"] == "PDH")["price"] == (104.0 if len(late) else 103.0)
+    for late in (_day("2026-12-31", 2), _day("2026-12-31", 2).iloc[:0]):                                                       # ahead of the open too: the last session's, as on the daily chart (owner, 2027-01-01)
+        f = intraday.frame("NVDA", pd.concat([_day("2026-12-29"), _day("2026-12-30")]), late, daily, today_=date(2026, 12, 31))
+        mark = next(m for m in f.attrs["marks"] if m["name"] == "PDH")
+        assert mark["price"] == 104.0 and mark["start"] == (156 if len(late) else 155)                                         # then from the last candle on, not over that day's own candles
     assert intraday.day_levels(one, None) == []                                                                             # the first candle is not done
     assert [(m["name"], m["price"], m["start"]) for m in intraday.day_levels(two, prev)] == [
         ("ORB H", two["High"].iloc[78], 78), ("ORB L", two["Low"].iloc[78], 78), ("PDH", 104.0, 78), ("PDL", 98.0, 78), ("PDC", 101.0, 78)]

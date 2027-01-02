@@ -98,17 +98,16 @@ bullish, dark red while bearish; TradingView's rule, the same as stdist), all on
     within 2 daily ATR of the price (`weekly_averages`, `WEEKLY_NEAR_ATR`; light dots over the newest candles; Auto refresh moves, shows and hides them), and its nearest standing
     zone above and below the price, also only within 2 daily ATR (from its near edge; so there may be none; as of Show charts), of any kind, 1 year first, then its longer periods (`weekly_bands`: light dotted boxes, a textbook one named without its pattern; at the edge with an arrow when off the opening view).
   - **ORB H / ORB L** (owner, 2027-01-01): high and low of the newest day's first candle of the chart's own size (5, 15 or 30 minutes, 4 hours), from when it is
-    finished; regular-hours tickers only. **PDH / PDL / PDC**: the daily candle before the chart's newest day (`previous_day`). Lines
-    from the day's first candle to the right edge, tags in the strip (`day_levels`). The daily chart has PDH / PDL / PDC as short dashed lines at its right end, there of the newest
-    session before today (New York): ahead of the open and on a day without a session that is the last one, while the intraday chart, still showing that
-    day, has the day before it. The hover names the date.
+    finished; regular-hours tickers only. **PDH / PDL / PDC**: the daily candle of the newest session before today (New York; `previous_day`), on the
+    intraday and the daily chart alike (owner, 2027-01-01, 7:18 PM): ahead of the open and on a day without a session that is the last one. Lines from the day's first candle to the right
+    edge, tags in the strip (`day_levels`); while the intraday chart still ends with that session's own candles, only from its last candle on. The daily chart has them as short dashed lines at its right end. The hover names the date.
   - **Trend lines** (owner, 2027-01-01; `trend_lines`, the daily and weekly charts too, each from its own candles): at most one rising line under the price through swing lows (blue) and one
     falling line over it through swing highs (pink). Points: the tips and bases (body ends) of the swing candles, in any mix, within the
     line's own 0.030 ATR (14) of the chart's candles, weekly too (`TREND_CONNECT`, owner 3:34 PM; apart from supply / demand's Connect box); lines only, never a box. A line can begin at any swing, not only at the highest or
     lowest. The order (owner, 3:43 PM; recent: it reaches one of the two newest swings, `TREND_RECENT`): recent with four points or more (`TREND_POINTS`), recent with three, older with four, older with three, recent with two, older with two (three or more are thicker); of several one that no wick went through, then the nearest to the price. A swing: the lowest /
     highest of 2 candles on both sides, among the candles of the period on screen: every double click step of every chart has its own lines (owner, 3:50 PM; `app.period_trends`, `intraday.frame`), a dragged view keeps the last period's; first and last at least 10 candles apart; no finished close beyond the line (a wick may be). Two swings with 2 finished candles after them make the
     line; a newer one, the newest candle too while its low / high is beyond the two before it, counts as a point when it fits such a line, but never makes one (owner, 3:42 PM): no 2-point line to today's price. One a candle closed
-    through blinks and stays for 5 more candles (`TREND_KEEP`), on the weekly chart one more week, beside the next one that stands (daily and weekly: as of Show charts).
+    through blinks and stays for 5 more candles (`TREND_KEEP`), on the weekly chart one more week, beside the next one that stands. Auto refresh finds the lines again on all three charts, so one the newest price crosses begins to blink (owner, 7:18 PM; `charts.trend_traces`, `newTrends` in `_JS`).
     The **Trends** box in the top row (on at first) switches them off on every chart.
   - **Volume bars** and `Rel Vol` in the hover (owner, 2027-01-01): the daily chart's rules below, over the average of the chart's own 20 candles (regular hours
     only); none for an index or a coin. The axis ends at 5x at most, the hover has

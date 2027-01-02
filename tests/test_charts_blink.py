@@ -252,7 +252,7 @@ def test_previous_day_and_trend_lines_come_before_the_ah_line():
     assert "0.996" in next(t for t in fig.data if t.name == "Trend up crossed").line.color and fig.layout.shapes[0].name == "W.EMA(9)"
     assert [(fig.data[i].name, k, fig.data[i].visible) for i, k in fig._levels_ranges["lines"]] == [("Trend up", 0, True), ("Trend up crossed", 0, True), ("Trend down", 1, False)]      # the next period's wait for its double click
     line = next(t for t in fig.data if t.name == "Trend up")
-    assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and line.x[1] == df.index[-1]
+    assert list(line.y) == [109.0, 109.0 + 0.1 * 49] and pd.Timestamp(line.x[1]) == df.index[-1]
 
 
 def test_weekly_zones_on_the_daily_chart():
@@ -267,3 +267,18 @@ def test_weekly_zones_on_the_daily_chart():
     own = next(a for a in fig.layout.annotations if a.text.startswith("Supply"))
     assert near.y < 110.0 < own.y and far.text.endswith("\u2193") and far.y > 90                     # under the box, as the daily name is over it; the far one at the edge
     assert pd.Timestamp(fig.layout.shapes[1].x0) >= idx[0] and fig.layout.shapes[-1].y0 == 115.0 and "AH" in fig.layout.annotations[-1].text
+
+
+def test_auto_refresh_brings_the_trend_lines():
+    """Owner, 2027-01-01: a daily or weekly line the price crosses during the day begins to blink without Show charts."""
+    import json
+    idx = pd.bdate_range("2026-06-01", periods=150)
+    c = pd.Series([100 + i * 0.1 for i in range(150)], index=idx)
+    df = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c + 0.2, "Volume": 1e6}, index=idx)
+    line = dict(side="up", x0=100, y0=109.0, slope=0.1, touches=3, crossed=None)
+    page = charts.chart_html(df, "X Daily", [], [], {}, False, trends=[[line]])
+    same, crossed, off = (charts.live_update(df, {}, None, "X Daily", trends=t)["trends"] for t in ([[line]], [[dict(line, crossed=0)]], None))
+    assert "TRENDS = JSON.stringify(" + json.dumps(same) + ")" in page                  # unchanged lines are the same text: nothing is redrawn
+    assert crossed[0][0]["name"] == "Trend up crossed" and "0.996" in crossed[0][0]["line"]["color"] and off is None
+    trimmed = charts.trend_traces(df.index[20:], [[dict(line, x0=80)]])                 # the chart may have been drawn from fewer candles
+    assert json.dumps(trimmed) == json.dumps(same)

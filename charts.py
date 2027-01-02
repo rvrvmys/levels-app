@@ -300,6 +300,18 @@ def ah_text(ah: dict) -> str:
     return f"<b>{'Pre' if ah.get('kind') == 'Pre' else 'AH'} {ah['price']:,.2f}</b>"
 
 
+def trend_traces(x, trends: list[list] | None) -> list[tuple[dict, int]]:
+    """(Plotly trace, period) of each line of trends, intraday.trend_lines of each period a double click shows: to the newest candle; thicker with three
+    touches, a crossed one blinks (owner, 2027-01-01)."""
+    out = []
+    for k, t in [(k, t) for k, found in enumerate(trends or []) for t in found]:
+        at, crossed = [t["x0"], len(x) - 1], t["crossed"] is not None
+        color = TREND_COLORS[t["side"]]
+        out.append((dict(type="scatter", x=[f"{x[i]:%Y-%m-%dT%H:%M:%S}" for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=f"Trend {t['side']}{' crossed' if crossed else ''}",
+                         hoverinfo="skip", showlegend=not crossed, line=dict(color=_blink(color) if crossed else color, width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")), k))
+    return out
+
+
 def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[dict], smas: dict[int, pd.Series],
                  weekly: bool, height: int = 820, txt_zones: list[dict] | None = None, ah: dict | None = None,
                  more: list[tuple] | None = None, prev: dict | None = None, trends: list[list] | None = None, weekly_zones: list[dict] | None = None, weekly_averages: list[dict] | None = None) -> go.Figure:
@@ -330,13 +342,10 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
             y = df["ST"].where(df["STtrend"] == side)
             fig.add_trace(go.Scatter(x=x, y=y.reindex(x), mode="lines", name=name, connectgaps=False,
                                      line=dict(color=col, width=1.6), hoverinfo="skip"))
-    lines = []                                # (trace number, period) of each, for _JS
-    for k, t in [(k, t) for k, found in enumerate(trends or []) for t in found]:      # trends: intraday.trend_lines of each period, like more; to the newest candle; thicker with three touches (owner, 2027-01-01)
-        at, crossed = [t["x0"], len(x) - 1], t["crossed"] is not None
-        name, side = f"Trend {t['side']}{' crossed' if crossed else ''}", TREND_COLORS[t["side"]]
-        lines.append((len(fig.data), k))
-        fig.add_trace(go.Scatter(visible=k == 0, x=[x[i] for i in at], y=[t["y0"] + t["slope"] * (i - t["x0"]) for i in at], mode="lines", name=name, hoverinfo="skip", showlegend=not crossed,
-                                 line=dict(color=_blink(side) if crossed else side, width=2.6 if t["touches"] > 2 else 1.6, dash="8px,3px")))
+    found = trend_traces(x, trends)           # the last traces (_JS newTrends)
+    lines = [(len(fig.data) + i, k) for i, (_, k) in enumerate(found)]      # (trace number, period) of each, for _JS
+    for t, k in found:
+        fig.add_trace(dict(t, visible=k == 0))
     pad_days = 10 if weekly else 4            # the supply / demand labels have their own space right of it (right_margin)
     end = x[-1] + pd.Timedelta(days=pad_days)
     lo, hi = float(df["Low"].min()), float(df["High"].max())
@@ -373,7 +382,7 @@ def build_figure(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list
         showlegend=True, legend=dict(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom"), plot_bgcolor="white",
         hovermode="x", dragmode="pan", hoverlabel=dict(font_size=12, bgcolor=HOVER_BG, font_color="#222", bordercolor=HOVER_EDGE), bargap=0.25,
     )
-    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly), drawn=drawn, lines=lines)   # for chart_html's double tap
+    fig._levels_ranges = dict(y_full=y_full, steps=steps, names=period_names(x, steps, weekly), drawn=drawn, lines=lines, trends=found)   # for chart_html's double tap
     return fig
 
 
@@ -420,7 +429,7 @@ def period_names(x, steps: list, weekly: bool) -> list[str]:
 _JS = r"""
 (function(){
   var gd = document.getElementById("%(id)s");
-  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s, ZONES = %(drawn)s, SHOWN = 0, LINES = %(lines)s, OFF = {};
+  var T = %(times)s, LO = %(lows)s, HI = %(highs)s, Y0 = %(y0)s, XS = %(steps)s, XF = XS[XS.length - 1], NAMES = %(names)s, HEAD = %(head)s, AH = %(ah)s, ZONES = %(drawn)s, SHOWN = 0, LINES = %(lines)s, OFF = {}, TRENDS = JSON.stringify(%(trends)s);
   // Plotly's date strings ("2026-02-23 09:18:58.0165") are tz-naive, like the epoch-ms times in T (pandas, read as UTC): parse them as UTC
   function ts(v){ return typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T") + "Z"); }
   var wrap = gd.parentElement; wrap.style.position = "relative";
@@ -467,11 +476,22 @@ _JS = r"""
   }
   function zonesOf(k){ SHOWN = Math.min(k, ZONES.length - 1); return {"shapes": ZONES[SHOWN].shapes, "annotations": ZONES[SHOWN].annotations}; }
   // another period: its zones and its trend lines (owner, 2027-01-01); a line switched off in the legend stays off
+  function noteOff(){ LINES.forEach(function(l){ var t = gd._fullData[l[0]]; if (l[1] === SHOWN) OFF[t.name] = t.visible === "legendonly"; }); }
+  function seenAs(k, name){ return k === SHOWN ? (OFF[name] ? "legendonly" : true) : false; }
   function swap(k, more){
-    LINES.forEach(function(l){ var t = gd._fullData[l[0]]; if (l[1] === SHOWN) OFF[t.name] = t.visible === "legendonly"; });
+    noteOff();
     var upd = Object.assign(zonesOf(k), more);
     if (!LINES.length) return Plotly.relayout(gd, upd);
-    return Plotly.update(gd, {visible: LINES.map(function(l){ return l[1] === SHOWN ? (OFF[gd._fullData[l[0]].name] ? "legendonly" : true) : false; })}, upd, LINES.map(function(l){ return l[0]; })).then(heading);
+    return Plotly.update(gd, {visible: LINES.map(function(l){ return seenAs(l[1], gd._fullData[l[0]].name); })}, upd, LINES.map(function(l){ return l[0]; })).then(heading);
+  }
+  // the trend lines as the newest price leaves them (Auto refresh; owner, 2027-01-01): they are the chart's last traces; fresh: trend_traces
+  function newTrends(fresh){
+    var now = JSON.stringify(fresh); if (now === TRENDS) return;
+    noteOff(); TRENDS = now;
+    var old = LINES.map(function(l){ return l[0]; }), from = gd.data.length - old.length;
+    LINES = fresh.map(function(f, i){ return [from + i, f[1]]; });
+    return Promise.resolve(old.length ? Plotly.deleteTraces(gd, old) : 0).then(function(){
+      return fresh.length ? Plotly.addTraces(gd, fresh.map(function(f){ return Object.assign({visible: seenAs(f[1], f[0].name)}, f[0]); })) : 0; });
   }
   function near(u, v){ return Math.abs(ts(u) - ts(v)) <= 864e5; }
   // the page's heading says the period on screen (owner, 2026-12-23): "Daily (6 months)"; dragged or zoomed: its first and last day
@@ -509,7 +529,7 @@ _JS = r"""
     gd.style.height = H + "px"; wrap.style.height = H + "px";      // the page reflows around the chart (no frame, owner 2026-12-21)
     return out;
   }
-  // the 30-second check (owner, 2026-12-31): only the newest candle, its averages, its volume bar and the AH / Pre line change; zoom, height and
+  // the 30-second check (owner, 2026-12-31): only the newest candle, its averages, its volume bar, the trend lines and the AH / Pre line change; zoom, height and
   // zones stay. u: live_update's answer. app.live calls it.
   (window.__lvLive = window.__lvLive || {})[HEAD] = function(u){
     var n = T.length - 1, full = gd._fullData;
@@ -547,6 +567,7 @@ _JS = r"""
     Plotly.restyle(gd, {open: [put(p.open, u.open)], high: [put(p.high, u.high)], low: [put(p.low, u.low)], close: [put(p.close, u.close)], text: [put(p.text, u.text)]}, [0])
       .then(function(){ return at.length ? Plotly.restyle(gd, {y: ys}, at) : 0; })
       .then(function(){ return Plotly.restyle(gd, {x: [vx], y: [vy], "marker.color": [vc], hovertext: [vh]}, [1]); })
+      .then(function(){ return u.trends ? newTrends(u.trends.filter(function(f){ return f[1] < ZONES.length; })) : 0; })
       .then(function(){ return Object.keys(lay).length ? Plotly.relayout(gd, lay) : 0; }).then(done, done);
     return true;
   };
@@ -590,17 +611,17 @@ _JS = r"""
 """
 
 
-def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str, weekly_averages: list[dict] | None = None) -> dict:
+def live_update(df: pd.DataFrame, smas: dict, ah: dict | None, key: str, weekly_averages: list[dict] | None = None, trends: list[list] | None = None) -> dict:
     """What the 30-second check sends to a chart already on the page (_JS __lvLive): the newest candle with its hover, the last value of every
     average, its volume bar (None under VOL_MIN) and the AH / Pre line. key: "SPY Daily", the start of the chart's title.
-    weekly_averages: app.weekly_averages, for the daily chart."""
+    weekly_averages: app.weekly_averages, for the daily chart. trends: as build_figure's (None: they stay as they are)."""
     day, bar = df.index[-1], df.iloc[-1]
     num = lambda v: float(v) if v == v and v is not None else None
     lines = {n if isinstance(n, str) else f"SMA({n})": num(s.reindex(df.index).iloc[-1]) for n, s in smas.items()}
     if "ST" in df.columns:
         lines.update({name: num(bar["ST"]) if bar["STtrend"] == side else None for side, name in ((1, "Supertrend bull"), (-1, "Supertrend bear"))})
     vx, vy, vc, vh = volume_bars(df.iloc[-1:]) if "VolAvg20" in df else ([], [], [], [])
-    return dict(key=key, weekly={m["name"]: [m["price"], average_text(m), m["near"]] for m in weekly_averages or []}, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
+    return dict(key=key, trends=None if trends is None else trend_traces(df.index, trends), weekly={m["name"]: [m["price"], average_text(m), m["near"]] for m in weekly_averages or []}, t=int(day.value // 10 ** 6), day=f"{day:%Y-%m-%d %H:%M:%S}", text=candle_hover(df.iloc[-2:])[-1], lines=lines,
                 vol=[vy[0], vc[0], vh[0]] if vx else None, **{k.lower(): float(bar[k]) for k in ("Open", "High", "Low", "Close")},
                 ah=dict(price=ah["price"], text=ah_text(ah), hover=pricefeed.outside_text(ah, ah.get("close") or float(bar["Close"]))) if ah else None)
 
@@ -626,7 +647,7 @@ def chart_html(df: pd.DataFrame, title: str, zones: list[dict], sd_zones: list[d
                     lows=json.dumps([float(v) for v in df["Low"]]), highs=json.dumps([float(v) for v in df["High"]]),
                     y0=json.dumps([float(r[0]), float(r[1])]),
                     steps=json.dumps([[day(t) for t in r] for r in rg["steps"]]), names=json.dumps(rg["names"]), head=json.dumps("Weekly" if weekly else "Daily"),
-                    ah=json.dumps(ah["price"] if ah else None), lines=json.dumps(rg["lines"]), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder).replace("<", "\\u003c"))   # a tag in it (the AH label's <b>) and st.html drops the whole script: no chart
+                    ah=json.dumps(ah["price"] if ah else None), lines=json.dumps(rg["lines"]), trends=json.dumps(rg["trends"]), drawn=json.dumps(rg["drawn"], cls=PlotlyJSONEncoder).replace("<", "\\u003c"))   # a tag in it (the AH label's <b>) and st.html drops the whole script: no chart
     return f"<!doctype html><html><head><style>{BLINK_CSS}</style></head><body style='margin:0'>{html}<script>{js}</script></body></html>"
 
 

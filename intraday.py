@@ -363,7 +363,8 @@ def _best_lines(df: pd.DataFrame, near: float, skip: int = 0) -> list[dict]:
 
 def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> list[dict]:
     """Lines over the chart's newest day (owner, 2027-01-01), as marks with the candle they begin at (start): the opening range, high and low of the day's first
-    candle of this chart, once that candle is done (regular hours only); and prev, the high, low and close of the day before it (previous_day)."""
+    candle of this chart, once that candle is done (regular hours only); and prev (previous_day): the high, low and close of the last session before
+    today, as on the daily chart (owner, 2027-01-01). Ahead of the open and without a session that is the chart's newest day itself: then from its last candle on, not over its own candles."""
     days = df.index.date
     first = int((days == days[-1]).argmax())
     out = []
@@ -371,15 +372,16 @@ def day_levels(df: pd.DataFrame, prev: dict | None, regular: bool = True) -> lis
         out += [dict(name=f"ORB {k[0]}", price=round(float(df[k].iloc[first]), 4), color=ORB_COLOR, start=first, dash="solid",
                      full=f"Opening range {k.lower()}, the first candle of {days[-1]:%m/%d}") for k in ("High", "Low")]
     if prev:
-        out += [dict(name=f"PD{k[0].upper()}", price=round(prev[k], 4), color=PREV_COLOR, start=first, dash="dash", full=f"Previous day's {k} ({prev['day']:%m/%d})") for k in ("high", "low", "close")]
+        start = first if prev["day"] < days[-1] else len(df) - 1
+        out += [dict(name=f"PD{k[0].upper()}", price=round(prev[k], 4), color=PREV_COLOR, start=start, dash="dash", full=f"Previous day's {k} ({prev['day']:%m/%d})") for k in ("high", "low", "close")]
     return out
 
 
-def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True) -> pd.DataFrame:
+def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.DataFrame | None = None, minutes: int = 5, regular: bool = True, today_: date | None = None) -> pd.DataFrame:
     """The chart's candles of so many minutes (one of KINDS), the days that chart has, with a column for each of LINES (worked out over all candles given) and Before, the
     close of the day before. daily: the daily bars (Open, High, Low, Close by date), for the official closes and their scale (as_daily);
     without them that day's last candle and the prices as they were. attrs["base"]: how many candles
-    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines of each view a double click shows. VolAvg: the average volume of 20 candles, none
+    come before now_day's; "minutes"; "days": what a double click shows; "marks": day_levels; "trends": trend_lines of each view a double click shows. today_: New York's date, for previous_day (None: now). VolAvg: the average volume of 20 candles, none
     for an index or a coin (as VWAP)."""
     if daily is not None and regular:                             # (round the clock, a daily bar is another 24 hours)
         past = as_daily(past, daily)
@@ -407,7 +409,7 @@ def frame(ticker: str, past: pd.DataFrame, now_day: pd.DataFrame, daily: pd.Data
     df = df[days.isin(order[-show[-1]:])]
     begins = [i for i, d in enumerate(df.index.date) if i == 0 or d != df.index[i - 1].date()]
     views = [begins[-k] for k in show if k < len(begins)] + [0]          # the first candle of each, as steps() in _JS
-    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": [trend_lines(df, first=i) for i in views], "marks": day_levels(df, None if daily is None else previous_day(daily, df.index[-1].date()), regular)}
+    df.attrs = {"base": len(df) - len(now_day), "minutes": minutes, "days": show, "trends": [trend_lines(df, first=i) for i in views], "marks": day_levels(df, None if daily is None else previous_day(daily, today_), regular)}
     return df
 
 

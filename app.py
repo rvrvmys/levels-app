@@ -42,7 +42,7 @@ right of the candles: a short line or box at the level, light dots back over the
 Supertrend (green while the price is above it, red below), and the nearest daily average above and below the price; one off the screen has its tag at
 that edge with an arrow. Nothing weekly is on it.</p>
 <p><b>ORB H</b> and <b>ORB L</b> (dark cyan): the opening range, high and low of the newest day's first candle of the chosen size, once it is finished. <b>PDH</b>, <b>PDL</b>,
-<b>PDC</b> (brown, dashed; on the daily chart too): the high, low and close of the day before the chart's newest one, from the daily candles. Ahead of the open and on days without a session the daily chart shows the last session's.</p>
+<b>PDC</b> (brown, dashed; on the daily chart too): the high, low and close of the last session before today, from the daily candles; ahead of the open and on days without a session too.</p>
 <h5>Weekly levels on the daily chart</h5>
 <p>Light dots at the right end with a bold <b>W.</b> name: the weekly averages. Light dotted boxes with such a name: the weekly chart's
 nearest zone above and nearest below. Both only within 2 daily ATR of the price.</p>
@@ -56,7 +56,7 @@ up days, red for down days; a reversal wick flips the colour, Dojis get no bar. 
 <h5>Moving around</h5>
 <p>Drag to move, scroll to zoom, drag an axis to stretch it. Double-click (or double-tap) steps through the last
 6 and 12 months on the daily chart (18 when needed) and 1 and 2 years on the weekly one (3 when needed). The charts open with 6 months and 1 year; after a drag or zoom it first goes back to that. A dotted black line shows the last price outside the session: AH after the close, Pre (premarket) from 3 AM Central to the open. Type a ticker anywhere on the page and press Enter to
-chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle of the intraday, daily and weekly charts, its averages and the AH / Pre line; zones and the daily and weekly trend lines stay as they are until Show charts (the intraday chart's trend lines move along). Zooming out on the price axis makes the chart shorter;
+chart it. <i>Show charts</i> gets a new quote and draws everything again. <i>Auto refresh</i> gets one every 30 seconds and redraws only the newest candle of the intraday, daily and weekly charts, its averages, the trend lines (one the price crosses begins to blink) and the AH / Pre line; zones stay as they are until Show charts. Zooming out on the price axis makes the chart shorter;
 <i>Height %</i> resizes a chart. The dashed lines follow the mouse, with its price at the right end.</p>
 """                                              # the title's hover help, in sections (owner, 2026-12-21)
 st.markdown("<style>.lvtitle {position: relative; display: inline-block; font-size: 1.375rem; font-weight: 700; margin: 0 0 4px; cursor: help} "
@@ -299,8 +299,8 @@ def on_chart(data: dict) -> dict:
 
 
 def live(ticker: str):
-    """The time of the last fetch, and with Auto refresh every 30 seconds a new quote (owner, 2026-12-31): only the newest candle, its averages
-    and the AH / Pre line are redrawn, in the page (charts._JS); a new day's candle, or the line coming or going, redraws the page."""
+    """The time of the last fetch, and with Auto refresh every 30 seconds a new quote (owner, 2026-12-31): only the newest candle, its averages,
+    the trend lines and the AH / Pre line are redrawn, in the page (charts._JS); a new day's candle, or the line coming or going, redraws the page."""
     seen, script, failed = st.session_state, "", ""
     if not seen.pop("lv_page_run", False) and quotes.prices_move():      # (the page itself has just drawn the charts)
         try:
@@ -317,7 +317,8 @@ def live(ticker: str):
                     shown, smas = averages(data[tf], bars_shown(data[tf], cfg), cfg)
                     if tf == "Daily":
                         marks += daily_marks(shown, smas)
-                    updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}", weekly_averages(data) if tf == "Daily" else None)
+                    updates[tf] = charts.live_update(shown, smas, daily["ah"], f"{ticker} {tf}", weekly_averages(data) if tf == "Daily" else None,
+                                                     period_trends(shown, tf == "Weekly") if seen.get("lv_trend", True) else None)
                 if seen.get("lv_five") and (intraday.moving() or not intraday.us_hours(ticker, tradier_name(ticker))):
                     try:
                         five = five_minutes(ticker, data["Daily"], seen["lv_five"][0])[0]
